@@ -19,7 +19,7 @@ const NAV: { to: string; label: string; icon: ReactNode }[] = [
 
 export default function Layout() {
   const [open, setOpen] = useState(false)
-  const { data, summaries } = useStore()
+  const { data, summaries, storageWarning } = useStore()
   const loc = useLocation()
   const alerts = summaries.filter((s) => s.limitStatus === 'exceeded' || s.overdueOrders > 0).length
   useEffect(() => {
@@ -99,6 +99,11 @@ export default function Layout() {
       )}
 
       <main key={loc.pathname} className="print-full mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        {storageWarning && (
+
+          <div role="alert" className="no-print mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-300">{storageWarning}</div>
+
+        )}
         <Outlet />
       </main>
     </div>

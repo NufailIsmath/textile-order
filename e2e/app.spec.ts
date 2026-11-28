@@ -40,6 +40,11 @@ async function isRedBackground(row: Locator): Promise<boolean> {
     const [l, c, h] = nums
     return c > 0.005 && l < 0.995 && (h <= 40 || h >= 340)
   }
+  if (bg.startsWith('oklab')) {
+    // oklab(L a b): positive a = red/magenta direction
+    const [l, a] = nums
+    return l < 0.995 && a > 0.005
+  }
   if (bg.startsWith('rgb')) {
     const [r, g, b, a = 1] = nums
     return a > 0 && r > g + 5 && r > b + 5
@@ -68,8 +73,8 @@ test.beforeEach(async ({ page }) => {
 
 test('dashboard loads with stat cards', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible()
-  for (const label of ['Total outstanding', 'Overdue (past grace)', 'Over limit', 'Collected this month']) {
-    await expect(page.getByText(label, { exact: true })).toBeVisible()
+  for (const label of ['Total outstanding', 'Grace period exceeded', 'Over limit', 'Collected this month']) {
+    await expect(page.getByText(label, { exact: true }).first()).toBeVisible()
   }
   // "Over limit" card shows 2 seeded customers
   const overLimitCard = page.getByText('Over limit', { exact: true }).locator('xpath=ancestor::div[2]')
@@ -100,15 +105,15 @@ test('customers list shows exactly the over-limit customers in red', async ({ pa
     await expect(customerRow(page, n)).toHaveAttribute('data-limit-status', 'warning')
   }
   // filter: Limit exceeded
-  await page.getByLabel('Filter').selectOption('exceeded')
+  await page.getByLabel('Filter', { exact: true }).selectOption('exceeded')
   await expect(page.getByTestId('customer-row')).toHaveCount(2)
-  await page.getByLabel('Filter').selectOption('all')
+  await page.getByLabel('Filter', { exact: true }).selectOption('all')
   await shot(page, '02-customers.png')
 
   // detail of an over-limit customer
   await customerRow(page, 'Silk Route Garments').click()
   await expect(headerStatus(page)).toHaveAttribute('data-limit-status', 'exceeded')
-  await expect(page.getByRole('alert')).toContainText('Maximum purchase limit reached')
+  await expect(page.getByRole('alert').filter({ hasText: 'Maximum purchase limit reached' })).toBeVisible()
   await shot(page, '03-customer-detail-over-limit.png')
 })
 
@@ -177,7 +182,7 @@ test('order pushing customer over limit warns, turns red; payment breakdown brin
   await od.getByRole('button', { name: /Save anyway \(over limit\)/ }).click()
   await expect(od).toBeHidden()
   await expect(headerStatus(page)).toHaveAttribute('data-limit-status', 'exceeded')
-  await expect(page.getByRole('alert')).toContainText('Maximum purchase limit reached')
+  await expect(page.getByRole('alert').filter({ hasText: 'Maximum purchase limit reached' })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'ORD-1024' })).toBeVisible()
 
   await go(page, '/customers')
@@ -215,7 +220,7 @@ test('order pushing customer over limit warns, turns red; payment breakdown brin
 
   // 190,000 - 50,000 = 140,000 of 180,000 = 78% => back to OK (below 80% warning)
   await expect(headerStatus(page)).toHaveAttribute('data-limit-status', 'ok')
-  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('alert').filter({ hasText: 'Maximum purchase limit' })).toHaveCount(0)
 
   // payment breakdown chips on Payments tab
   await page.getByRole('tab', { name: /Payments/ }).click()
@@ -300,11 +305,11 @@ test('reports tabs render and CSV export downloads', async ({ page }) => {
   expect(dl2.suggestedFilename()).toMatch(/^aging-report-.*\.csv$/)
 
   // overdue
-  await page.getByRole('tab', { name: /Overdue/ }).click()
-  await expect(page.getByText('Overdue orders report')).toBeVisible()
-  await expect(card.getByText('Total overdue')).toBeVisible()
+  await page.getByRole('tab', { name: /Grace period exceeded/ }).click()
+  await expect(page.getByText('Grace period exceeded report')).toBeVisible()
+  await expect(card.getByText('Total past grace period')).toBeVisible()
   expect(await card.locator('tbody tr').count()).toBeGreaterThan(0)
-  await expect(card.locator('tbody')).toContainText('Overdue')
+  await expect(card.locator('tbody')).toContainText('Grace period exceeded')
 
   // collections
   await page.getByRole('tab', { name: 'Collections' }).click()
@@ -373,4 +378,44 @@ test('mobile customers view', async ({ browser, baseURL }) => {
   expect(overflow, 'page should not scroll horizontally').toBeLessThanOrEqual(1)
   await shot(m, '08-mobile-customers.png')
   await ctx.close()
+})
+
+test('grace period exceeded is shown in red for orders and customers, and clears once paid', async ({ page }) => {
+  // Blue Loom Fashions: 14-day grace, orders 40 and 22 days old → both past grace
+  await openCustomer(page, 'Blue Loom Fashions')
+  const alert = page.getByTestId('grace-alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('Grace period exceeded')
+  await expect(alert).toContainText('2 orders are past the 14-day grace period')
+  expect(await isRedBackground(alert)).toBe(true)
+
+  const headerBadge = page.getByRole('heading', { level: 1 }).getByTestId('grace-exceeded')
+  await expect(headerBadge).toHaveText(/Grace period exceeded \(2\)/)
+  expect(await isRedBackground(headerBadge)).toBe(true)
+
+  const orderBadges = page.locator('[data-order-status="Overdue"]')
+  await expect(orderBadges).toHaveCount(2)
+  await expect(orderBadges.first()).toContainText('Grace period exceeded')
+  await expect(orderBadges.first()).toContainText('d late')
+  expect(await isRedBackground(orderBadges.first())).toBe(true)
+  await shot(page, '09-grace-period-exceeded.png')
+
+  // customers list flags it too; a fully-paid customer does not get the flag
+  await go(page, '/customers')
+  await expect(customerRow(page, 'Blue Loom Fashions').getByTestId('grace-exceeded')).toBeVisible()
+  await expect(customerRow(page, 'Prime Tailors').getByTestId('grace-exceeded')).toHaveCount(0)
+  await expect(customerRow(page, 'Prime Tailors')).toContainText('On time')
+
+  // pay off the whole balance → flag disappears
+  await openCustomer(page, 'Blue Loom Fashions')
+  await page.getByRole('button', { name: 'Record payment' }).first().click()
+  const dialog = page.getByRole('dialog')
+  const outstandingHint = await dialog.getByText(/Currently owes:/).textContent()
+  const amount = Number((outstandingHint ?? '').replace(/[^\d.]/g, ''))
+  expect(amount).toBeGreaterThan(0)
+  await dialog.getByLabel(/Amount received/).fill(String(amount))
+  await dialog.getByRole('button', { name: 'Record payment' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByTestId('grace-alert')).toHaveCount(0)
+  await expect(page.locator('[data-order-status="Overdue"]')).toHaveCount(0)
 })

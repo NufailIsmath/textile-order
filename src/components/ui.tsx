@@ -168,15 +168,60 @@ const ORDER_STYLES: Record<OrderStatus, string> = {
   Paid: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
   'Partially paid': 'bg-sky-50 text-sky-700 ring-sky-600/20',
   'In grace': 'bg-slate-100 text-slate-700 ring-slate-500/20',
-  Overdue: 'bg-red-50 text-red-700 ring-red-600/30',
+  Overdue: 'bg-red-600 text-white ring-red-700',
 }
+
+/** Owner-facing wording for each order status. */
+export const STATUS_LABEL: Record<OrderStatus, string> = {
+  Paid: 'Paid',
+  'Partially paid': 'Partially paid',
+  'In grace': 'In grace period',
+  Overdue: 'Grace period exceeded',
+}
+
+const ClockAlert = () => (
+  <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 shrink-0" fill="currentColor" aria-hidden>
+    <path fillRule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-12.25a.75.75 0 0 0-1.5 0V10c0 .2.08.39.22.53l2.5 2.5a.75.75 0 1 0 1.06-1.06l-2.28-2.28V5.75Z" clipRule="evenodd" />
+  </svg>
+)
 
 export function OrderStatusBadge({ status, daysToDue }: { status: OrderStatus; daysToDue?: number }) {
   let extra = ''
   if (daysToDue !== undefined && status !== 'Paid') {
-    extra = daysToDue < 0 ? ` · ${-daysToDue}d late` : daysToDue === 0 ? ' · due today' : ` · ${daysToDue}d left`
+    extra = daysToDue < 0 ? `${-daysToDue}d late` : daysToDue === 0 ? 'due today' : `${daysToDue}d left`
   }
-  return <span className={cx('inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', ORDER_STYLES[status])}>{status}{extra}</span>
+  return (
+    <span className="inline-flex flex-col items-start gap-0.5">
+      <span
+        data-order-status={status}
+        className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', ORDER_STYLES[status])}
+      >
+        {status === 'Overdue' && <ClockAlert />}
+        {STATUS_LABEL[status]}
+        {extra && <span className="sr-only"> · {extra}</span>}
+      </span>
+      {extra && (
+        <span aria-hidden className={cx('pl-2 text-[11px] font-medium', status === 'Overdue' ? 'text-red-700' : 'text-slate-500')}>
+          {extra}
+        </span>
+      )}
+    </span>
+  )
+}
+
+/** Customer-level flag: at least one order is past its grace period. */
+export function GraceExceededBadge({ orders, days }: { orders: number; days?: number }) {
+  if (orders <= 0) return null
+  return (
+    <span
+      data-testid="grace-exceeded"
+      title={`${orders} order${orders === 1 ? '' : 's'} past the grace period${days ? ` · oldest ${days} days late` : ''}`}
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white ring-1 ring-inset ring-red-700"
+    >
+      <ClockAlert />
+      Grace period exceeded{orders > 1 ? ` (${orders})` : ''}
+    </span>
+  )
 }
 
 export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, EmptyState, Input, OrderStatusBadge, PageHeader, Select, StatusIcon, Table, Td, Th, cx } from '../components/ui'
+import { Button, Card, EmptyState, Input, OrderStatusBadge, PageHeader, Select, StatusIcon, Table, Td, Th, cx, STATUS_LABEL } from '../components/ui'
 import { round2, type OrderStatus } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -38,7 +38,7 @@ export default function Orders() {
           </Select>
           <Select aria-label="Status filter" value={status} onChange={(e) => setParams(e.target.value ? { status: e.target.value } : {})} className="min-w-0 flex-1 sm:!w-auto sm:flex-none">
             <option value="">All statuses</option>
-            {STATUSES.map((s) => <option key={s}>{s}</option>)}
+            {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
           </Select>
           <span className="w-full text-sm text-slate-500 sm:ml-auto sm:w-auto">Showing {rows.length} · Balance <strong className="tabular text-slate-900">{money(totals.balance)}</strong></span>
         </div>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { autoAllocate, orderTotal, projectedUsage, round2 } from '../lib/calc'
+import { autoAllocate, lineTotal, orderTotal, projectedUsage, round2 } from '../lib/calc'
 import { addDays, formatDate, today } from '../lib/dates'
 import { uid } from '../lib/id'
 import { useMoney, useStore } from '../lib/store'
@@ -115,6 +115,7 @@ export function OrderForm({ open, onClose, initial, customerId }: { open: boolea
 
   const total = orderTotal({ ...o, items: o.items.map((i) => ({ ...i, quantity: i.quantity || 0, rate: i.rate || 0 })) })
   const summary = summaryFor(o.customerId)
+  const paidOnOrder = round2(data.payments.reduce((sum, p) => sum + p.allocations.filter((a) => a.orderId === o.id).reduce((x, a) => x + a.amount, 0), 0))
   const projection = useMemo(() => {
     if (!summary) return null
     const previous = initial ? orderTotal(initial) : 0
@@ -126,6 +127,7 @@ export function OrderForm({ open, onClose, initial, customerId }: { open: boolea
     orderNo: !o.orderNo.trim() ? 'Required' : data.orders.some((x) => x.id !== o.id && x.orderNo === o.orderNo.trim()) ? 'Order number already used' : '',
     items: o.items.some((i) => !i.product.trim() || !(i.quantity > 0) || !(i.rate >= 0)) ? 'Each line needs a product, quantity > 0 and a rate' : '',
     dueDate: o.dueDate < o.date ? 'Due date cannot be before order date' : '',
+    paid: paidOnOrder > total + 0.004 ? `Total cannot be less than the ${money(paidOnOrder)} already paid on this order. Edit the payment breakdown first.` : '',
   }
   const valid = !Object.values(errors).some(Boolean)
 
@@ -193,7 +195,7 @@ export function OrderForm({ open, onClose, initial, customerId }: { open: boolea
                 <Input aria-label={`Rate ${idx + 1}`} className="col-span-5 sm:col-span-2" type="number" inputMode="decimal" placeholder="Rate" min={0} step="any" value={Number.isNaN(i.rate) ? '' : i.rate} onChange={(e) => setItem(i.id, { rate: e.target.valueAsNumber })} />
                 <div className="col-span-12 flex items-center justify-end gap-2 sm:col-span-3">
                   <span className="text-xs text-slate-400 sm:hidden">Amount</span>
-                  <span className="tabular text-sm font-medium whitespace-nowrap">{money(round2((i.quantity || 0) * (i.rate || 0)))}</span>
+                  <span className="tabular text-sm font-medium whitespace-nowrap">{money(lineTotal(i.quantity, i.rate))}</span>
                   <button type="button" aria-label={`Remove line ${idx + 1}`} disabled={o.items.length === 1} onClick={() => setO((p) => ({ ...p, items: p.items.filter((x) => x.id !== i.id) }))} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-red-600 disabled:invisible cursor-pointer">✕</button>
                 </div>
               </div>
@@ -204,6 +206,7 @@ export function OrderForm({ open, onClose, initial, customerId }: { open: boolea
             </div>
           </div>
           {touched && errors.items && <p className="mt-1 text-xs text-red-600">{errors.items}</p>}
+          {errors.paid && <p className="mt-1 text-xs font-medium text-red-600" role="alert">{errors.paid}</p>}
         </div>
 
         {customer && projection && (
@@ -271,8 +274,10 @@ export function PaymentForm({ open, onClose, initial, customerId, orderId }: { o
       .sort((a, b) => a.order.dueDate.localeCompare(b.order.dueDate))
   }, [summary, initial, p.allocations])
 
+  const [allocTouched, setAllocTouched] = useState(!!initial)
   const setAmount = (amount: number) => {
-    setP((prev) => ({ ...prev, amount, allocations: Number.isFinite(amount) && amount > 0 ? suggest(amount) : [] }))
+    // keep a breakdown the user edited by hand; only auto-suggest while it is untouched
+    setP((prev) => ({ ...prev, amount, allocations: allocTouched ? prev.allocations : Number.isFinite(amount) && amount > 0 ? suggest(amount) : [] }))
   }
   const suggest = (amount: number) => {
     if (orderId) {
@@ -285,7 +290,11 @@ export function PaymentForm({ open, onClose, initial, customerId, orderId }: { o
     }
     return autoAllocate(amount, openOrders)
   }
-  const setAlloc = (oid: string, amount: number) =>
+  const setAlloc = (oid: string, amount: number) => {
+    setAllocTouched(true)
+    applyAlloc(oid, amount)
+  }
+  const applyAlloc = (oid: string, amount: number) =>
     setP((prev) => {
       const rest = prev.allocations.filter((a) => a.orderId !== oid)
       return { ...prev, allocations: Number.isFinite(amount) && amount > 0 ? [...rest, { orderId: oid, amount: round2(amount) }] : rest }
@@ -355,8 +364,8 @@ export function PaymentForm({ open, onClose, initial, customerId, orderId }: { o
               <p className="text-xs text-slate-500">How this payment is applied to the customer's open orders. Oldest due first by default — edit any line.</p>
             </div>
             <div className="flex gap-2">
-              <Button size="sm" variant="secondary" disabled={!(p.amount > 0)} onClick={() => setP((x) => ({ ...x, allocations: suggest(x.amount) }))}>Auto-allocate</Button>
-              <Button size="sm" variant="ghost" onClick={() => setP((x) => ({ ...x, allocations: [] }))}>Clear</Button>
+              <Button size="sm" variant="secondary" disabled={!(p.amount > 0)} onClick={() => { setAllocTouched(false); setP((x) => ({ ...x, allocations: suggest(x.amount) })) }}>Auto-allocate</Button>
+              <Button size="sm" variant="ghost" onClick={() => { setAllocTouched(true); setP((x) => ({ ...x, allocations: [] })) }}>Clear</Button>
             </div>
           </div>
           {openOrders.length === 0 ? (

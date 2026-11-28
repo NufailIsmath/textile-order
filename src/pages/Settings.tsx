@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react'
 import { Button, Card, ConfirmButton, Field, Input, PageHeader, Select } from '../components/ui'
-import { useStore } from '../lib/store'
-import type { Data, LimitBasis } from '../lib/types'
+import { normalizeData, useStore } from '../lib/store'
+import type { LimitBasis } from '../lib/types'
 
 export default function SettingsPage() {
   const { data, updateSettings, resetDemo, clearAll, replaceAll } = useStore()
   const s = data.settings
   const fileRef = useRef<HTMLInputElement>(null)
   const [msg, setMsg] = useState('')
+  const [threshold, setThreshold] = useState(String(s.warningThreshold))
 
   const backup = () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -18,8 +19,7 @@ export default function SettingsPage() {
   }
   const restore = async (f: File) => {
     try {
-      const d = JSON.parse(await f.text()) as Data
-      if (!Array.isArray(d.customers) || !Array.isArray(d.orders) || !Array.isArray(d.payments)) throw new Error('bad file')
+      const d = normalizeData(JSON.parse(await f.text()))
       replaceAll(d)
       setMsg(`Restored ${d.customers.length} customers, ${d.orders.length} orders, ${d.payments.length} payments.`)
     } catch {
@@ -50,7 +50,19 @@ export default function SettingsPage() {
               )}
             </Field>
             <Field label="Warning threshold (%)" hint="Show amber 'near limit' from this usage">
-              {(id) => <Input id={id} type="number" min={1} max={99} value={s.warningThreshold} onChange={(e) => updateSettings({ warningThreshold: Math.min(99, Math.max(1, e.target.valueAsNumber || 80)) })} />}
+              {(id) => <Input
+                  id={id}
+                  type="number"
+                  min={1}
+                  max={99}
+                  value={threshold}
+                  onChange={(e) => {
+                    setThreshold(e.target.value)
+                    const n = e.target.valueAsNumber
+                    if (n >= 1 && n <= 99) updateSettings({ warningThreshold: Math.round(n) })
+                  }}
+                  onBlur={() => setThreshold(String(s.warningThreshold))}
+                />}
             </Field>
           </div>
         </Card>
@@ -59,7 +71,11 @@ export default function SettingsPage() {
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={backup}>Download backup</Button>
             <Button variant="secondary" onClick={() => fileRef.current?.click()}>Restore from backup…</Button>
-            <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} />
+            <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) restore(f)
+              }} />
             <ConfirmButton variant="secondary" message="Replace all data with the 10 demo customers?" onConfirm={() => { resetDemo(); setMsg('Demo data loaded.') }}>Load demo data</ConfirmButton>
             <ConfirmButton variant="danger" message="Delete ALL customers, orders and payments? Download a backup first." onConfirm={() => { clearAll(); setMsg('All data cleared.') }}>Clear all data</ConfirmButton>
           </div>

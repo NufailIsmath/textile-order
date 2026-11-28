@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Button, Card, EmptyState, Input, LimitBadge, OrderStatusBadge, PageHeader, StatusIcon, Table, Tabs, Td, Th, UsageMeter, cx } from '../components/ui'
-import { agingFor, AGING_LABELS, round2, type AgingBucket } from '../lib/calc'
+import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, OrderStatusBadge, PageHeader, StatusIcon, Table, Tabs, Td, Th, UsageMeter, cx } from '../components/ui'
+import { agingFor, AGING_LABELS, round2, type AgingBucket, compareUsageDesc } from '../lib/calc'
 import { downloadCSV } from '../lib/csv'
 import { addDays, formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -19,11 +19,11 @@ export default function Reports() {
   const titles: Record<R, string> = {
     limits: 'Customer limit & balance report',
     aging: 'Receivables aging report',
-    overdue: 'Overdue orders report',
+    overdue: 'Grace period exceeded report',
     collections: 'Payment collections report',
   }
 
-  const limitRows = summaries.filter((s) => !onlyFlagged || s.limitStatus !== 'ok').sort((a, b) => b.usagePct - a.usagePct)
+  const limitRows = summaries.filter((s) => !onlyFlagged || s.limitStatus !== 'ok').sort((a, b) => compareUsageDesc(a.usagePct, b.usagePct))
   const agingRows = summaries.map((s) => ({ s, a: agingFor(s) })).filter(({ a }) => Object.values(a).some((v) => v > 0))
   const overdueRows = summaries.flatMap((s) => s.orders.filter((o) => o.status === 'Overdue').map((o) => ({ o, s }))).sort((a, b) => a.o.daysToDue - b.o.daysToDue)
   const collections = data.payments.filter((p) => p.date >= from && p.date <= to).sort((a, b) => a.date.localeCompare(b.date))
@@ -35,13 +35,13 @@ export default function Reports() {
     const d = asOf
     if (r === 'limits')
       downloadCSV(`limit-report-${d}.csv`, [
-        ['Customer', 'Max limit', 'Grace days', 'Total purchases', 'Total paid', 'Outstanding', 'Usage %', 'Overdue', 'Status'],
+        ['Customer', 'Max limit', 'Grace days', 'Total purchases', 'Total paid', 'Outstanding', 'Usage %', 'Grace exceeded amount', 'Status'],
         ...limitRows.map((s) => [s.customer.name, s.customer.creditLimit, s.customer.gracePeriodDays, s.totalPurchases, s.totalPaid, s.outstanding, Number.isFinite(s.usagePct) ? Math.round(s.usagePct) : 'n/a', s.overdueAmount, statusText[s.limitStatus]]),
       ])
     if (r === 'aging')
       downloadCSV(`aging-report-${d}.csv`, [['Customer', ...BUCKETS.map((b) => AGING_LABELS[b]), 'Total'], ...agingRows.map(({ s, a }) => [s.customer.name, ...BUCKETS.map((b) => a[b]), sum(BUCKETS.map((b) => a[b]))])])
     if (r === 'overdue')
-      downloadCSV(`overdue-report-${d}.csv`, [['Order', 'Customer', 'Order date', 'Due date', 'Days late', 'Total', 'Paid', 'Balance'], ...overdueRows.map(({ o, s }) => [o.order.orderNo, s.customer.name, o.order.date, o.order.dueDate, -o.daysToDue, o.total, o.paid, o.balance])])
+      downloadCSV(`overdue-report-${d}.csv`, [['Order', 'Customer', 'Order date', 'Due date', 'Days past grace', 'Total', 'Paid', 'Balance', 'Status'], ...overdueRows.map(({ o, s }) => [o.order.orderNo, s.customer.name, o.order.date, o.order.dueDate, -o.daysToDue, o.total, o.paid, o.balance, 'GRACE PERIOD EXCEEDED'])])
     if (r === 'collections')
       downloadCSV(`collections-${from}-to-${to}.csv`, [['Date', 'Customer', 'Method', 'Reference', 'Amount'], ...collections.map((p) => [p.date, cname(p.customerId), p.method, p.reference, p.amount])])
   }
@@ -59,7 +59,7 @@ export default function Reports() {
         }
       />
       <div className="mb-4">
-        <Tabs value={r} onChange={setR} tabs={[{ id: 'limits', label: 'Limits & balances' }, { id: 'aging', label: 'Aging' }, { id: 'overdue', label: `Overdue (${overdueRows.length})` }, { id: 'collections', label: 'Collections' }]} />
+        <Tabs value={r} onChange={setR} tabs={[{ id: 'limits', label: 'Limits & balances' }, { id: 'aging', label: 'Aging' }, { id: 'overdue', label: `Grace period exceeded (${overdueRows.length})` }, { id: 'collections', label: 'Collections' }]} />
       </div>
 
       <Card
@@ -94,14 +94,14 @@ export default function Reports() {
             </div>
             {limitRows.length === 0 ? <EmptyState title="No customers to show" /> : (
               <Table>
-                <thead><tr><Th>Customer</Th><Th>Status</Th><Th right>Max limit</Th><Th right>Grace</Th><Th right>Purchases</Th><Th right>Paid</Th><Th right>Outstanding</Th><Th>Usage</Th><Th right>Overdue</Th></tr></thead>
+                <thead><tr><Th>Customer</Th><Th>Status</Th><Th right>Max limit</Th><Th right>Grace</Th><Th right>Purchases</Th><Th right>Paid</Th><Th right>Outstanding</Th><Th>Usage</Th><Th right>Grace exceeded</Th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {limitRows.map((s) => {
                     const red = s.limitStatus === 'exceeded'
                     return (
                       <tr key={s.customer.id} data-testid="report-row" data-limit-status={s.limitStatus} className={cx(red ? 'row-exceeded bg-red-100/70 text-red-900' : s.limitStatus === 'warning' && 'row-warning bg-amber-50')}>
                         <Td className={cx('font-medium', red && 'text-red-700')}><span className="flex items-center gap-1.5">{red && <StatusIcon status="exceeded" className="h-4 w-4" />}{s.customer.name}</span></Td>
-                        <Td><LimitBadge status={s.limitStatus} /></Td>
+                        <Td><div className="flex flex-wrap gap-1"><LimitBadge status={s.limitStatus} /><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /></div></Td>
                         <Td right>{money(s.customer.creditLimit)}</Td>
                         <Td right>{s.customer.gracePeriodDays}d</Td>
                         <Td right>{money(s.totalPurchases)}</Td>
@@ -121,7 +121,7 @@ export default function Reports() {
                     <Td />
                     <Td right>{money(sum(limitRows.map((s) => s.totalPurchases)))}</Td>
                     <Td right>{money(sum(limitRows.map((s) => s.totalPaid)))}</Td>
-                    <Td right>{money(sum(limitRows.map((s) => s.outstanding)))}</Td>
+                    <Td right>{money(sum(limitRows.map((s) => Math.max(0, s.outstanding))))}</Td>
                     <Td />
                     <Td right className="text-red-600">{money(sum(limitRows.map((s) => s.overdueAmount)))}</Td>
                   </tr>
@@ -151,7 +151,7 @@ export default function Reports() {
           ))}
 
         {r === 'overdue' &&
-          (overdueRows.length === 0 ? <EmptyState title="No overdue orders" body="Every order is either paid or still inside its grace period." /> : (
+          (overdueRows.length === 0 ? <EmptyState title="No orders past their grace period" body="Every order is either paid or still inside its grace period." /> : (
             <Table>
               <thead><tr><Th>Order</Th><Th>Customer</Th><Th>Order date</Th><Th>Due date</Th><Th right>Grace</Th><Th right>Total</Th><Th right>Paid</Th><Th right>Balance</Th><Th>Status</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">
@@ -169,7 +169,7 @@ export default function Reports() {
                   </tr>
                 ))}
               </tbody>
-              <tfoot className="bg-slate-50 font-semibold"><tr><Td colSpan={7}>Total overdue</Td><Td right className="text-red-600">{money(sum(overdueRows.map(({ o }) => o.balance)))}</Td><Td /></tr></tfoot>
+              <tfoot className="bg-slate-50 font-semibold"><tr><Td colSpan={7}>Total past grace period</Td><Td right className="text-red-600">{money(sum(overdueRows.map(({ o }) => o.balance)))}</Td><Td /></tr></tfoot>
             </Table>
           ))}
 

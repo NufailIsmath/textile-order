@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CustomerForm, OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, ConfirmButton, EmptyState, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Tabs, Td, Th, UsageMeter, cx, useToast } from '../components/ui'
+import { Button, Card, ConfirmButton, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Tabs, Td, Th, UsageMeter, cx, useToast } from '../components/ui'
 import { allocatedTotal, ledger, unallocated } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -38,7 +38,7 @@ export default function CustomerDetail() {
     <>
       <div className="no-print mb-2 text-sm"><Link to="/customers" className="text-slate-500 hover:text-slate-800">← Customers</Link></div>
       <PageHeader
-        title={<span className={cx('flex flex-wrap items-center gap-3', red && 'text-red-700')}>{c.name}<LimitBadge status={s.limitStatus} /></span>}
+        title={<span className={cx('flex flex-wrap items-center gap-3', red && 'text-red-700')}>{c.name}<LimitBadge status={s.limitStatus} /><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /></span>}
         subtitle={[c.contactPerson, c.phone, c.email].filter(Boolean).join(' · ') || 'No contact details'}
         actions={
           <>
@@ -55,6 +55,19 @@ export default function CustomerDetail() {
           <div>
             <p className="font-semibold">Maximum purchase limit reached</p>
             <p>{basisLabel} of {money(s.limitValue)} has {s.limitValue > c.creditLimit ? 'exceeded' : 'reached'} the {money(c.creditLimit)} limit by {money(Math.max(0, s.limitValue - c.creditLimit))}. Collect payment before accepting new orders.</p>
+          </div>
+        </div>
+      )}
+
+      {s.overdueOrders > 0 && (
+        <div role="alert" data-testid="grace-alert" className="mb-6 flex items-start gap-3 rounded-xl bg-red-600 p-4 text-sm text-white shadow-sm">
+          <svg viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0" fill="currentColor" aria-hidden><path fillRule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-12.25a.75.75 0 0 0-1.5 0V10c0 .2.08.39.22.53l2.5 2.5a.75.75 0 1 0 1.06-1.06l-2.28-2.28V5.75Z" clipRule="evenodd" /></svg>
+          <div>
+            <p className="font-semibold">Grace period exceeded</p>
+            <p>
+              {s.overdueOrders} order{s.overdueOrders === 1 ? ' is' : 's are'} past the {c.gracePeriodDays}-day grace period with{' '}
+              <strong className="tabular">{money(s.overdueAmount)}</strong> unpaid (oldest {s.oldestOverdueDays} day{s.oldestOverdueDays === 1 ? '' : 's'} late).
+            </p>
           </div>
         </div>
       )}
@@ -78,7 +91,7 @@ export default function CustomerDetail() {
           <StatCard label="Total purchases" value={money(s.totalPurchases)} hint={`${s.orders.length} orders`} />
           <StatCard label="Total paid" value={money(s.totalPaid)} tone="green" hint={s.lastPaymentDate ? `Last on ${formatDate(s.lastPaymentDate)}` : 'No payments yet'} />
           <StatCard label={s.outstanding < 0 ? 'Advance / credit' : 'Outstanding'} value={money(Math.abs(s.outstanding))} tone={red ? 'red' : s.outstanding < 0 ? 'green' : 'default'} />
-          <StatCard label="Overdue" value={money(s.overdueAmount)} tone={s.overdueAmount > 0 ? 'red' : 'green'} hint={s.overdueOrders ? `${s.overdueOrders} orders · oldest ${s.oldestOverdueDays} days late` : 'Nothing past grace period'} />
+          <StatCard label="Grace period exceeded" value={money(s.overdueAmount)} tone={s.overdueAmount > 0 ? 'red' : 'green'} hint={s.overdueOrders ? `${s.overdueOrders} orders · oldest ${s.oldestOverdueDays} days late` : 'Nothing past grace period'} />
         </div>
       </div>
 
@@ -206,13 +219,13 @@ export default function CustomerDetail() {
               <thead><tr><Th>Date</Th><Th>Type</Th><Th>Reference</Th><Th right>Debit (order)</Th><Th right>Credit (payment)</Th><Th right>Balance</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {ledger(s).map((r) => (
-                  <tr key={r.id} className={cx(r.balance >= c.creditLimit && data.settings.limitBasis === 'outstanding' && 'bg-red-50/60')}>
+                  <tr key={r.id} className={cx(r.balance > 0 && r.balance >= c.creditLimit && data.settings.limitBasis === 'outstanding' && 'bg-red-50/60')}>
                     <Td>{formatDate(r.date)}</Td>
                     <Td><span className={cx('rounded px-1.5 py-0.5 text-xs font-medium', r.kind === 'Order' ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700')}>{r.kind}</span></Td>
                     <Td>{r.ref}</Td>
                     <Td right>{r.debit ? money(r.debit) : ''}</Td>
                     <Td right className="text-emerald-700">{r.credit ? money(r.credit) : ''}</Td>
-                    <Td right className={cx('font-semibold', r.balance >= c.creditLimit && data.settings.limitBasis === 'outstanding' && 'text-red-700')}>{money(r.balance)}</Td>
+                    <Td right className={cx('font-semibold', r.balance > 0 && r.balance >= c.creditLimit && data.settings.limitBasis === 'outstanding' && 'text-red-700')}>{money(r.balance)}</Td>
                   </tr>
                 ))}
               </tbody>

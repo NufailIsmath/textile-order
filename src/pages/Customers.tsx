@@ -1,8 +1,9 @@
 import { useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CustomerForm } from '../components/forms'
-import { Button, Card, EmptyState, Input, LimitBadge, PageHeader, Select, StatusIcon, Table, Td, Th, UsageMeter, cx } from '../components/ui'
+import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, PageHeader, Select, StatusIcon, Table, Td, Th, UsageMeter, cx } from '../components/ui'
 import { formatDate } from '../lib/dates'
+import { compareUsageDesc } from '../lib/calc'
 import { useMoney, useStore } from '../lib/store'
 
 type Filter = 'all' | 'exceeded' | 'warning' | 'overdue'
@@ -27,7 +28,7 @@ export default function Customers() {
       return true
     })
     .sort((a, b) =>
-      sort === 'usage' ? b.usagePct - a.usagePct : sort === 'outstanding' ? b.outstanding - a.outstanding : sort === 'overdue' ? b.overdueAmount - a.overdueAmount : a.customer.name.localeCompare(b.customer.name),
+      sort === 'usage' ? compareUsageDesc(a.usagePct, b.usagePct) : sort === 'outstanding' ? b.outstanding - a.outstanding : sort === 'overdue' ? b.overdueAmount - a.overdueAmount : a.customer.name.localeCompare(b.customer.name),
     )
 
   const counts = {
@@ -40,7 +41,7 @@ export default function Customers() {
     { id: 'all', label: 'All', tone: 'text-slate-700 ring-slate-300 hover:bg-slate-50', active: 'bg-slate-900 text-white ring-slate-900' },
     { id: 'exceeded', label: 'Over limit', tone: 'text-red-700 ring-red-300 hover:bg-red-50', active: 'bg-red-600 text-white ring-red-600' },
     { id: 'warning', label: 'Near limit', tone: 'text-amber-800 ring-amber-300 hover:bg-amber-50', active: 'bg-amber-500 text-white ring-amber-500' },
-    { id: 'overdue', label: 'Overdue', tone: 'text-red-700 ring-red-200 hover:bg-red-50', active: 'bg-red-700 text-white ring-red-700' },
+    { id: 'overdue', label: 'Grace exceeded', tone: 'text-red-700 ring-red-200 hover:bg-red-50', active: 'bg-red-700 text-white ring-red-700' },
   ]
   const open_ = (id: string) => nav(`/customers/${id}`)
   const onKey = (id: string) => (e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open_(id))
@@ -55,13 +56,13 @@ export default function Customers() {
             <option value="all">All customers</option>
             <option value="exceeded">Limit exceeded</option>
             <option value="warning">Near limit</option>
-            <option value="overdue">Has overdue payments</option>
+            <option value="overdue">Grace period exceeded</option>
           </Select>
           <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="min-w-0 flex-1 sm:!w-auto sm:flex-none" aria-label="Sort">
             <option value="name">Sort: Name</option>
             <option value="usage">Sort: Limit usage</option>
             <option value="outstanding">Sort: Outstanding</option>
-            <option value="overdue">Sort: Overdue amount</option>
+            <option value="overdue">Sort: Grace exceeded amount</option>
           </Select>
         </div>
         <div className="flex gap-2 overflow-x-auto border-b border-slate-100 px-4 py-2.5" role="group" aria-label="Quick filters">
@@ -120,7 +121,7 @@ export default function Customers() {
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                       {s.limitStatus !== 'ok' && <LimitBadge status={s.limitStatus} />}
                       {red && s.availableCredit < 0 && <span className="font-medium text-red-700">over by {money(-s.availableCredit)}</span>}
-                      {s.overdueAmount > 0 && <span className="font-medium text-red-700">{money(s.overdueAmount)} overdue</span>}
+                      {s.overdueAmount > 0 && <><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /><span className="font-medium text-red-700">{money(s.overdueAmount)} unpaid</span></>}
                     </div>
                   )}
                 </li>
@@ -130,7 +131,7 @@ export default function Customers() {
           <div className="hidden md:block">
           <Table>
             <thead>
-              <tr><Th>Customer</Th><Th right>Max limit</Th><Th right>Grace</Th><Th right>Purchases</Th><Th right>Paid</Th><Th right>Outstanding</Th><Th>Limit usage</Th><Th right>Overdue</Th><Th>Last payment</Th></tr>
+              <tr><Th>Customer</Th><Th right>Limit · grace</Th><Th right>Purchases</Th><Th right>Paid</Th><Th right>Outstanding</Th><Th>Limit usage</Th><Th>Grace period</Th><Th>Last payment</Th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((s) => {
@@ -141,13 +142,12 @@ export default function Customers() {
                       <div className={cx('flex items-center gap-1.5 font-medium', red ? 'text-red-700' : 'text-slate-900')}>{red && <StatusIcon status="exceeded" className="h-4 w-4" />}{s.customer.name}</div>
                       <div className={cx('text-xs', red ? 'font-medium text-red-700' : 'text-slate-500')}>{red && s.availableCredit < 0 ? `Over limit by ${money(-s.availableCredit)}` : s.customer.contactPerson || s.customer.phone}</div>
                     </Td>
-                    <Td right>{money(s.customer.creditLimit)}</Td>
-                    <Td right>{s.customer.gracePeriodDays}d</Td>
+                    <Td right><div>{money(s.customer.creditLimit)}</div><div className="text-xs text-slate-500">{s.customer.gracePeriodDays}-day grace</div></Td>
                     <Td right>{money(s.totalPurchases)}</Td>
                     <Td right className="text-emerald-700">{money(s.totalPaid)}</Td>
                     <Td right className={cx('font-semibold', red ? 'text-red-700' : s.outstanding < 0 ? 'text-emerald-700' : 'text-slate-900')}>{money(s.outstanding)}</Td>
                     <Td><div className="flex flex-col items-start gap-1"><UsageMeter compact pct={s.usagePct} status={s.limitStatus} />{s.limitStatus !== 'ok' && <LimitBadge status={s.limitStatus} />}</div></Td>
-                    <Td right className={s.overdueAmount > 0 ? 'font-medium text-red-600' : 'text-slate-400'}>{s.overdueAmount > 0 ? `${money(s.overdueAmount)}` : '—'}</Td>
+                    <Td>{s.overdueOrders > 0 ? <div className="flex flex-col items-start gap-0.5"><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /><span className="tabular text-xs font-medium text-red-700">{money(s.overdueAmount)} · {s.oldestOverdueDays}d late</span></div> : <span className="text-xs text-emerald-700">On time</span>}</Td>
                     <Td className="text-slate-500">{s.lastPaymentDate ? formatDate(s.lastPaymentDate) : 'Never'}</Td>
                   </tr>
                 )
