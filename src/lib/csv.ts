@@ -1,7 +1,9 @@
 export function downloadCSV(filename: string, rows: (string | number)[][]) {
   const esc = (v: string | number) => {
-    const s = String(v)
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+    let s = String(v)
+    // neutralise spreadsheet formula injection in text cells
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   const csv = rows.map((r) => r.map(esc).join(',')).join('\n')
   const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })

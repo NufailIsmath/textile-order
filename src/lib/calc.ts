@@ -1,10 +1,14 @@
 import { diffDays } from './dates'
 import type { Customer, Data, ISODate, Order, Payment, Settings } from './types'
 
-export const round2 = (n: number) => Math.round(n * 100) / 100
+export const round2 = (n: number) => Math.round((n + Math.sign(n) * Number.EPSILON) * 100) / 100
+
+export function lineTotal(quantity: number, rate: number): number {
+  return round2((quantity || 0) * (rate || 0))
+}
 
 export function orderTotal(o: Order): number {
-  return round2(o.items.reduce((s, i) => s + i.quantity * i.rate, 0))
+  return round2(o.items.reduce((s, i) => s + lineTotal(i.quantity, i.rate), 0))
 }
 
 export function allocatedTotal(p: Payment): number {
@@ -20,26 +24,52 @@ export type OrderStatus = 'Paid' | 'Partially paid' | 'In grace' | 'Overdue'
 export interface OrderView {
   order: Order
   total: number
+  /** amount explicitly allocated from payments */
   paid: number
+  /** customer advance/credit automatically applied to this order (oldest due first) */
+  credit: number
   balance: number
   status: OrderStatus
   /** positive = days left in grace, negative = days overdue */
   daysToDue: number
 }
 
-export function orderView(order: Order, payments: Payment[], asOf: ISODate): OrderView {
+export function orderView(order: Order, payments: Payment[], asOf: ISODate, credit = 0): OrderView {
   const total = orderTotal(order)
   const paid = round2(
     payments.reduce((s, p) => s + p.allocations.filter((a) => a.orderId === order.id).reduce((x, a) => x + a.amount, 0), 0),
   )
-  const balance = round2(Math.max(0, total - paid))
+  const balance = round2(Math.max(0, total - paid - credit))
   const daysToDue = diffDays(asOf, order.dueDate)
   let status: OrderStatus
   if (balance <= 0.004) status = 'Paid'
   else if (daysToDue < 0) status = 'Overdue'
-  else if (paid > 0) status = 'Partially paid'
+  else if (paid + credit > 0) status = 'Partially paid'
   else status = 'In grace'
-  return { order, total, paid, balance, status, daysToDue }
+  return { order, total, paid, credit, balance, status, daysToDue }
+}
+
+/**
+ * Builds order views for one customer. Money not effectively covering an order through
+ * explicit allocations (unallocated advances, over-allocations after an order was reduced,
+ * allocations to deleted orders) forms a credit pool that is applied oldest-due-first,
+ * so per-order balances always agree with the customer's outstanding balance.
+ */
+export function customerOrderViews(orders: Order[], payments: Payment[], asOf: ISODate): OrderView[] {
+  const base = orders.map((o) => orderView(o, payments, asOf))
+  const totalPaid = payments.reduce((s, p) => s + p.amount, 0)
+  const covered = base.reduce((s, v) => s + Math.min(v.paid, v.total), 0)
+  let pool = round2(totalPaid - covered)
+  if (pool <= 0) return base
+  const byDue = [...base].sort((a, b) => a.order.dueDate.localeCompare(b.order.dueDate) || a.order.date.localeCompare(b.order.date))
+  const credit = new Map<string, number>()
+  for (const v of byDue) {
+    if (pool <= 0) break
+    const take = round2(Math.min(pool, v.balance))
+    if (take > 0) credit.set(v.order.id, take)
+    pool = round2(pool - take)
+  }
+  return base.map((v) => (credit.has(v.order.id) ? orderView(v.order, payments, asOf, credit.get(v.order.id)) : v))
 }
 
 export type LimitStatus = 'ok' | 'warning' | 'exceeded'
@@ -78,10 +108,11 @@ export function summarizeCustomer(
   asOf: ISODate,
 ): CustomerSummary {
   const custPayments = data.payments.filter((p) => p.customerId === customer.id)
-  const orders = data.orders
-    .filter((o) => o.customerId === customer.id)
-    .map((o) => orderView(o, custPayments, asOf))
-    .sort((a, b) => b.order.date.localeCompare(a.order.date))
+  const orders = customerOrderViews(
+    data.orders.filter((o) => o.customerId === customer.id),
+    custPayments,
+    asOf,
+  ).sort((a, b) => b.order.date.localeCompare(a.order.date))
   const totalPurchases = round2(orders.reduce((s, o) => s + o.total, 0))
   const totalPaid = round2(custPayments.reduce((s, p) => s + p.amount, 0))
   const outstanding = round2(totalPurchases - totalPaid)
@@ -132,7 +163,7 @@ export function projectedUsage(summary: CustomerSummary, extraAmount: number, se
   return {
     value: round2(base),
     status: limitStatusFor(base, summary.customer.creditLimit, settings.warningThreshold),
-    pct: summary.customer.creditLimit > 0 ? (base / summary.customer.creditLimit) * 100 : Infinity,
+    pct: summary.customer.creditLimit > 0 ? (base / summary.customer.creditLimit) * 100 : base > 0 ? Infinity : 0,
   }
 }
 
@@ -178,10 +209,16 @@ export function ledger(summary: CustomerSummary): LedgerRow[] {
       credit: p.amount,
       id: p.id,
     })),
-  ].sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'Order' ? -1 : 1))
+  ].sort((a, b) => a.date.localeCompare(b.date) || (a.kind === b.kind ? 0 : a.kind === 'Order' ? -1 : 1))
   let bal = 0
   return rows.map((r) => {
     bal = round2(bal + r.debit - r.credit)
     return { ...r, balance: bal }
   })
+}
+
+/** Comparator for usage percentages that tolerates Infinity (zero-limit customers). */
+export function compareUsageDesc(a: number, b: number): number {
+  if (a === b) return 0
+  return a > b ? -1 : 1
 }
