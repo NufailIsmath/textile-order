@@ -181,19 +181,19 @@ export function OrderForm({ open, onClose, initial, customerId }: { open: boolea
           </div>
           <div className="overflow-hidden rounded-lg ring-1 ring-slate-200">
             <div className="hidden grid-cols-12 gap-2 bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500 sm:grid">
-              <span className="col-span-5">Product / fabric</span><span className="col-span-2">Qty</span><span className="col-span-1">Unit</span><span className="col-span-2">Rate</span><span className="col-span-2 text-right">Amount</span>
+              <span className="col-span-4">Product / fabric</span><span className="col-span-2">Qty</span><span className="col-span-1">Unit</span><span className="col-span-2">Rate</span><span className="col-span-3 text-right">Amount</span>
             </div>
             {o.items.map((i, idx) => (
               <div key={i.id} className="grid grid-cols-12 items-center gap-2 border-t border-slate-100 px-3 py-2 first:border-t-0 sm:first:border-t">
-                <Input aria-label={`Product ${idx + 1}`} className="col-span-12 sm:col-span-5" placeholder="e.g. Cotton poplin" value={i.product} onChange={(e) => setItem(i.id, { product: e.target.value })} />
+                <Input aria-label={`Product ${idx + 1}`} className="col-span-12 sm:col-span-4" placeholder="e.g. Cotton poplin" value={i.product} onChange={(e) => setItem(i.id, { product: e.target.value })} />
                 <Input aria-label={`Quantity ${idx + 1}`} className="col-span-4 sm:col-span-2" type="number" inputMode="decimal" placeholder="Qty" min={0} step="any" value={Number.isNaN(i.quantity) ? '' : i.quantity} onChange={(e) => setItem(i.id, { quantity: e.target.valueAsNumber })} />
                 <Select aria-label={`Unit ${idx + 1}`} className="col-span-3 sm:col-span-1 !px-2" value={i.unit} onChange={(e) => setItem(i.id, { unit: e.target.value })}>
                   {['m', 'yd', 'kg', 'pcs', 'roll'].map((u) => <option key={u}>{u}</option>)}
                 </Select>
                 <Input aria-label={`Rate ${idx + 1}`} className="col-span-5 sm:col-span-2" type="number" inputMode="decimal" placeholder="Rate" min={0} step="any" value={Number.isNaN(i.rate) ? '' : i.rate} onChange={(e) => setItem(i.id, { rate: e.target.valueAsNumber })} />
-                <div className="col-span-12 flex items-center justify-end gap-2 sm:col-span-2">
+                <div className="col-span-12 flex items-center justify-end gap-2 sm:col-span-3">
                   <span className="text-xs text-slate-400 sm:hidden">Amount</span>
-                  <span className="tabular truncate text-sm font-medium">{money(round2((i.quantity || 0) * (i.rate || 0)))}</span>
+                  <span className="tabular text-sm font-medium whitespace-nowrap">{money(round2((i.quantity || 0) * (i.rate || 0)))}</span>
                   <button type="button" aria-label={`Remove line ${idx + 1}`} disabled={o.items.length === 1} onClick={() => setO((p) => ({ ...p, items: p.items.filter((x) => x.id !== i.id) }))} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-red-600 disabled:invisible cursor-pointer">✕</button>
                 </div>
               </div>
@@ -368,7 +368,7 @@ export function PaymentForm({ open, onClose, initial, customerId, orderId }: { o
                   <tr>
                     <th className="px-3 py-2 text-left font-semibold">Order</th>
                     <th className="hidden px-3 py-2 text-left font-semibold sm:table-cell">Due</th>
-                    <th className="px-3 py-2 text-right font-semibold">Balance</th>
+                    <th className="hidden px-3 py-2 text-right font-semibold sm:table-cell">Balance</th>
                     <th className="px-3 py-2 text-right font-semibold">Apply</th>
                   </tr>
                 </thead>
@@ -381,9 +381,10 @@ export function PaymentForm({ open, onClose, initial, customerId, orderId }: { o
                         <td className="px-3 py-2">
                           <span className="block font-medium whitespace-nowrap">{ov.order.orderNo}</span>
                           <span className={cx('block text-xs sm:hidden', late ? 'font-medium text-red-600' : 'text-slate-500')}>{late ? 'Overdue · ' : 'Due '}{formatDate(ov.order.dueDate)}</span>
+                          <span className="tabular block text-xs text-slate-600 sm:hidden">Balance {money(ov.balance)}</span>
                         </td>
                         <td className={cx('hidden px-3 py-2 sm:table-cell', late && 'font-medium text-red-600')}>{formatDate(ov.order.dueDate)}{late && ' (overdue)'}</td>
-                        <td className="tabular px-3 py-2 text-right whitespace-nowrap">{money(ov.balance)}</td>
+                        <td className="tabular hidden px-3 py-2 text-right whitespace-nowrap sm:table-cell">{money(ov.balance)}</td>
                         <td className="py-1.5 pr-2 pl-1 text-right sm:px-3">
                           <div className="flex items-center justify-end gap-0.5 sm:gap-1">
                             <Input aria-label={`Apply to ${ov.order.orderNo}`} type="number" inputMode="decimal" min={0} step="any" className="!w-24 text-right sm:!w-32" value={a?.amount ?? ''} placeholder="0" onChange={(e) => setAlloc(ov.order.id, e.target.valueAsNumber)} />

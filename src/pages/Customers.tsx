@@ -146,7 +146,7 @@ export default function Customers() {
                     <Td right>{money(s.totalPurchases)}</Td>
                     <Td right className="text-emerald-700">{money(s.totalPaid)}</Td>
                     <Td right className={cx('font-semibold', red ? 'text-red-700' : s.outstanding < 0 ? 'text-emerald-700' : 'text-slate-900')}>{money(s.outstanding)}</Td>
-                    <Td><div className="flex items-center gap-2"><UsageMeter compact pct={s.usagePct} status={s.limitStatus} />{s.limitStatus !== 'ok' && <LimitBadge status={s.limitStatus} />}</div></Td>
+                    <Td><div className="flex flex-col items-start gap-1"><UsageMeter compact pct={s.usagePct} status={s.limitStatus} />{s.limitStatus !== 'ok' && <LimitBadge status={s.limitStatus} />}</div></Td>
                     <Td right className={s.overdueAmount > 0 ? 'font-medium text-red-600' : 'text-slate-400'}>{s.overdueAmount > 0 ? `${money(s.overdueAmount)}` : '—'}</Td>
                     <Td className="text-slate-500">{s.lastPaymentDate ? formatDate(s.lastPaymentDate) : 'Never'}</Td>
                   </tr>

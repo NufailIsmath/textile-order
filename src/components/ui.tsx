@@ -121,7 +121,7 @@ export function StatCard({ label, value, hint, tone = 'default', icon }: { label
         <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500 sm:text-xs">{label}</p>
         {icon && <span className="text-slate-400">{icon}</span>}
       </div>
-      <p className={cx('mt-1.5 break-words text-lg leading-tight font-semibold tabular sm:mt-2 sm:text-2xl', tones[tone])}>{value}</p>
+      <p className={cx('mt-1.5 text-base leading-snug font-semibold tabular sm:mt-2 sm:text-2xl', tones[tone])}>{value}</p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </div>
   )

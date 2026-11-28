@@ -12,6 +12,13 @@ body { @apply bg-slate-50 text-slate-800 antialiased; }
 /* Keyboard focus for clickable rows / cards */
 .row-link:focus-visible { outline: 2px solid var(--color-indigo-600); outline-offset: -2px; }
 
+/* ---- Horizontal scroll hint: a soft shadow on the right edge while more columns are hidden ---- */
+.scroll-x {
+  background:
+    linear-gradient(to left, white 40%, rgb(255 255 255 / 0)) right / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 100% 50%, rgb(15 23 42 / .14), transparent) right / 12px 100% no-repeat scroll;
+}
+
 /* ---- Pinned first column for wide tables ---- */
 .tbl-sticky > * > tr > :first-child:not([colspan]) {
   position: sticky;
@@ -22,11 +29,11 @@ body { @apply bg-slate-50 text-slate-800 antialiased; }
 .tbl-sticky > thead > tr > :first-child:not([colspan]),
 .tbl-sticky > tfoot > tr > :first-child:not([colspan]) { --sticky-bg: var(--color-slate-50); }
 .tbl-sticky > tbody > tr:hover > :first-child:not([colspan]) { --sticky-bg: var(--color-slate-50); }
-.tbl-sticky > tbody > tr.row-warning > :first-child:not([colspan]) { --sticky-bg: var(--color-amber-50); }
+.tbl-sticky > tbody > tr.row-warning[class*="bg-amber"] > :first-child:not([colspan]) { --sticky-bg: var(--color-amber-50); }
 .tbl-sticky > tbody > tr:is(.row-exceeded,.row-red) > :first-child:not([colspan]) { --sticky-bg: var(--color-red-50); }
 /* soft divider so the pinned column reads as separate while scrolling */
 .tbl-sticky > * > tr > :first-child:not([colspan])::after {
-  content: ""; position: absolute; top: 0; right: -1px; bottom: 0; width: 1px; background: var(--color-slate-200); opacity: .7;
+  content: ""; position: absolute; top: 0; right: -1px; bottom: 0; width: 1px; background: var(--color-slate-100);
 }
 
 /* ---- Over-limit rows: red tint + thick red left edge (not colour-only: rows also carry an icon + badge) ---- */

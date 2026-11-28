@@ -88,19 +88,20 @@ export default function Reports() {
         {r === 'limits' && (
           <>
             <div className="flex flex-wrap gap-4 border-b border-slate-100 px-5 py-3 text-xs text-slate-600">
-              <span className="flex items-center gap-1.5"><span className="grid h-4 w-4 place-items-center rounded bg-red-100 text-red-600 shadow-[inset_3px_0_0_var(--color-red-600)]"><StatusIcon status="exceeded" className="h-3 w-3" /></span> Reached / exceeded maximum limit</span>
-              <span className="flex items-center gap-1.5"><span className="grid h-4 w-4 place-items-center rounded bg-amber-100 text-amber-600 shadow-[inset_3px_0_0_var(--color-amber-400)]"><StatusIcon status="warning" className="h-3 w-3" /></span> Near limit (≥ {data.settings.warningThreshold}%)</span>
+              <span className="flex items-center gap-1.5"><StatusIcon status="exceeded" className="h-4 w-4 text-red-600" /> Reached / exceeded maximum limit</span>
+              <span className="flex items-center gap-1.5"><StatusIcon status="warning" className="h-4 w-4 text-amber-500" /> Near limit (≥ {data.settings.warningThreshold}%)</span>
               <span>Limit basis: <strong>{data.settings.limitBasis === 'outstanding' ? 'Outstanding balance' : 'Total purchases'}</strong></span>
             </div>
             {limitRows.length === 0 ? <EmptyState title="No customers to show" /> : (
               <Table>
-                <thead><tr><Th>Customer</Th><Th right>Max limit</Th><Th right>Grace</Th><Th right>Purchases</Th><Th right>Paid</Th><Th right>Outstanding</Th><Th>Usage</Th><Th right>Overdue</Th><Th>Status</Th></tr></thead>
+                <thead><tr><Th>Customer</Th><Th>Status</Th><Th right>Max limit</Th><Th right>Grace</Th><Th right>Purchases</Th><Th right>Paid</Th><Th right>Outstanding</Th><Th>Usage</Th><Th right>Overdue</Th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {limitRows.map((s) => {
                     const red = s.limitStatus === 'exceeded'
                     return (
                       <tr key={s.customer.id} data-testid="report-row" data-limit-status={s.limitStatus} className={cx(red ? 'row-exceeded bg-red-100/70 text-red-900' : s.limitStatus === 'warning' && 'row-warning bg-amber-50')}>
                         <Td className={cx('font-medium', red && 'text-red-700')}><span className="flex items-center gap-1.5">{red && <StatusIcon status="exceeded" className="h-4 w-4" />}{s.customer.name}</span></Td>
+                        <Td><LimitBadge status={s.limitStatus} /></Td>
                         <Td right>{money(s.customer.creditLimit)}</Td>
                         <Td right>{s.customer.gracePeriodDays}d</Td>
                         <Td right>{money(s.totalPurchases)}</Td>
@@ -108,7 +109,6 @@ export default function Reports() {
                         <Td right className={cx('font-semibold', red && 'text-red-700')}>{money(s.outstanding)}</Td>
                         <Td><UsageMeter compact pct={s.usagePct} status={s.limitStatus} /></Td>
                         <Td right className={s.overdueAmount > 0 ? 'text-red-600' : 'text-slate-400'}>{s.overdueAmount > 0 ? money(s.overdueAmount) : '—'}</Td>
-                        <Td><LimitBadge status={s.limitStatus} /></Td>
                       </tr>
                     )
                   })}
@@ -116,6 +116,7 @@ export default function Reports() {
                 <tfoot className="bg-slate-50 font-semibold">
                   <tr>
                     <Td>Total ({limitRows.length})</Td>
+                    <Td className="text-red-700">{limitRows.filter((s) => s.limitStatus === 'exceeded').length} over limit</Td>
                     <Td right>{money(sum(limitRows.map((s) => s.customer.creditLimit)))}</Td>
                     <Td />
                     <Td right>{money(sum(limitRows.map((s) => s.totalPurchases)))}</Td>
@@ -123,7 +124,6 @@ export default function Reports() {
                     <Td right>{money(sum(limitRows.map((s) => s.outstanding)))}</Td>
                     <Td />
                     <Td right className="text-red-600">{money(sum(limitRows.map((s) => s.overdueAmount)))}</Td>
-                    <Td>{limitRows.filter((s) => s.limitStatus === 'exceeded').length} over limit</Td>
                   </tr>
                 </tfoot>
               </Table>
