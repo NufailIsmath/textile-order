@@ -1,0 +1,81 @@
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { OrderForm, PaymentForm } from '../components/forms'
+import { Button, Card, EmptyState, Input, OrderStatusBadge, PageHeader, Select, Table, Td, Th, cx } from '../components/ui'
+import { round2, type OrderStatus } from '../lib/calc'
+import { formatDate } from '../lib/dates'
+import { useMoney, useStore } from '../lib/store'
+import type { Order } from '../lib/types'
+
+const STATUSES: OrderStatus[] = ['In grace', 'Partially paid', 'Overdue', 'Paid']
+
+export default function Orders() {
+  const { summaries, data } = useStore()
+  const money = useMoney()
+  const [params, setParams] = useSearchParams()
+  const status = params.get('status') ?? ''
+  const [customer, setCustomer] = useState('')
+  const [q, setQ] = useState('')
+  const [modal, setModal] = useState<{ order?: Order } | null>(null)
+  const [pay, setPay] = useState<{ customerId: string; orderId: string } | null>(null)
+
+  const all = summaries.flatMap((s) => s.orders.map((o) => ({ ...o, customer: s.customer, limitStatus: s.limitStatus })))
+  const rows = all
+    .filter((o) => (!status || o.status === status) && (!customer || o.customer.id === customer))
+    .filter((o) => !q.trim() || [o.order.orderNo, o.customer.name, ...o.order.items.map((i) => i.product)].some((v) => v.toLowerCase().includes(q.trim().toLowerCase())))
+    .sort((a, b) => b.order.date.localeCompare(a.order.date))
+  const totals = { total: round2(rows.reduce((s, r) => s + r.total, 0)), balance: round2(rows.reduce((s, r) => s + r.balance, 0)) }
+
+  return (
+    <>
+      <PageHeader title="Orders" subtitle={`${all.length} orders · due date = order date + customer grace period`} actions={<Button onClick={() => setModal({})} disabled={!data.customers.length}>+ New order</Button>} />
+      <Card bodyClass="">
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4">
+          <Input type="search" placeholder="Search order no., customer, fabric…" value={q} onChange={(e) => setQ(e.target.value)} className="!w-full sm:!w-72" aria-label="Search orders" />
+          <Select aria-label="Customer filter" value={customer} onChange={(e) => setCustomer(e.target.value)} className="!w-auto">
+            <option value="">All customers</option>
+            {summaries.map((s) => <option key={s.customer.id} value={s.customer.id}>{s.customer.name}</option>)}
+          </Select>
+          <Select aria-label="Status filter" value={status} onChange={(e) => setParams(e.target.value ? { status: e.target.value } : {})} className="!w-auto">
+            <option value="">All statuses</option>
+            {STATUSES.map((s) => <option key={s}>{s}</option>)}
+          </Select>
+          <span className="ml-auto text-sm text-slate-500">Showing {rows.length} · Balance <strong className="tabular text-slate-900">{money(totals.balance)}</strong></span>
+        </div>
+        {rows.length === 0 ? (
+          <EmptyState title="No orders found" body={all.length ? 'Try clearing filters.' : 'Create the first order for a customer.'} />
+        ) : (
+          <Table>
+            <thead><tr><Th>Order</Th><Th>Customer</Th><Th>Items</Th><Th>Date</Th><Th>Due</Th><Th right>Total</Th><Th right>Paid</Th><Th right>Balance</Th><Th>Status</Th><Th right /></tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((o) => (
+                <tr key={o.order.id} className={cx('hover:bg-slate-50', o.status === 'Overdue' && 'bg-red-50/40')}>
+                  <Td className="font-medium">{o.order.orderNo}</Td>
+                  <Td><Link to={`/customers/${o.customer.id}`} className={cx('hover:underline', o.limitStatus === 'exceeded' ? 'font-medium text-red-700' : 'text-indigo-700')}>{o.customer.name}</Link></Td>
+                  <Td className="max-w-[220px] truncate text-slate-500" >{o.order.items.map((i) => i.product).join(', ')}</Td>
+                  <Td>{formatDate(o.order.date)}</Td>
+                  <Td className={o.status === 'Overdue' ? 'text-red-600' : ''}>{formatDate(o.order.dueDate)}</Td>
+                  <Td right>{money(o.total)}</Td>
+                  <Td right className="text-emerald-700">{money(o.paid)}</Td>
+                  <Td right className={cx('font-semibold', o.status === 'Overdue' && 'text-red-600')}>{money(o.balance)}</Td>
+                  <Td><OrderStatusBadge status={o.status} daysToDue={o.daysToDue} /></Td>
+                  <Td right>
+                    <div className="flex justify-end gap-1">
+                      {o.balance > 0 && <Button size="sm" variant="secondary" onClick={() => setPay({ customerId: o.customer.id, orderId: o.order.id })}>Pay</Button>}
+                      <Button size="sm" variant="ghost" onClick={() => setModal({ order: o.order })}>Edit</Button>
+                    </div>
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="bg-slate-50 font-semibold">
+              <tr><Td colSpan={5}>Total ({rows.length})</Td><Td right>{money(totals.total)}</Td><Td right className="text-emerald-700">{money(round2(totals.total - totals.balance))}</Td><Td right>{money(totals.balance)}</Td><Td colSpan={2} /></tr>
+            </tfoot>
+          </Table>
+        )}
+      </Card>
+      {modal && <OrderForm open initial={modal.order} customerId={customer || undefined} onClose={() => setModal(null)} />}
+      {pay && <PaymentForm open customerId={pay.customerId} orderId={pay.orderId} onClose={() => setPay(null)} />}
+    </>
+  )
+}

@@ -1,0 +1,198 @@
+import { useState } from 'react'
+import { Button, Card, EmptyState, Input, LimitBadge, OrderStatusBadge, PageHeader, Table, Tabs, Td, Th, UsageMeter, cx } from '../components/ui'
+import { agingFor, AGING_LABELS, round2, type AgingBucket } from '../lib/calc'
+import { downloadCSV } from '../lib/csv'
+import { addDays, formatDate } from '../lib/dates'
+import { useMoney, useStore } from '../lib/store'
+
+type R = 'limits' | 'aging' | 'overdue' | 'collections'
+const BUCKETS: AgingBucket[] = ['current', 'd1_30', 'd31_60', 'd61_90', 'd90p']
+
+export default function Reports() {
+  const { summaries, data, asOf } = useStore()
+  const money = useMoney()
+  const [r, setR] = useState<R>('limits')
+  const [onlyFlagged, setOnlyFlagged] = useState(false)
+  const [from, setFrom] = useState(addDays(asOf, -30))
+  const [to, setTo] = useState(asOf)
+
+  const titles: Record<R, string> = {
+    limits: 'Customer limit & balance report',
+    aging: 'Receivables aging report',
+    overdue: 'Overdue orders report',
+    collections: 'Payment collections report',
+  }
+
+  const limitRows = summaries.filter((s) => !onlyFlagged || s.limitStatus !== 'ok').sort((a, b) => b.usagePct - a.usagePct)
+  const agingRows = summaries.map((s) => ({ s, a: agingFor(s) })).filter(({ a }) => Object.values(a).some((v) => v > 0))
+  const overdueRows = summaries.flatMap((s) => s.orders.filter((o) => o.status === 'Overdue').map((o) => ({ o, s }))).sort((a, b) => a.o.daysToDue - b.o.daysToDue)
+  const collections = data.payments.filter((p) => p.date >= from && p.date <= to).sort((a, b) => a.date.localeCompare(b.date))
+  const cname = (id: string) => data.customers.find((c) => c.id === id)?.name ?? '—'
+  const sum = (xs: number[]) => round2(xs.reduce((a, b) => a + b, 0))
+  const statusText = { ok: 'Within limit', warning: 'Near limit', exceeded: 'LIMIT EXCEEDED' }
+
+  const exportCSV = () => {
+    const d = asOf
+    if (r === 'limits')
+      downloadCSV(`limit-report-${d}.csv`, [
+        ['Customer', 'Max limit', 'Grace days', 'Total purchases', 'Total paid', 'Outstanding', 'Usage %', 'Overdue', 'Status'],
+        ...limitRows.map((s) => [s.customer.name, s.customer.creditLimit, s.customer.gracePeriodDays, s.totalPurchases, s.totalPaid, s.outstanding, Number.isFinite(s.usagePct) ? Math.round(s.usagePct) : 'n/a', s.overdueAmount, statusText[s.limitStatus]]),
+      ])
+    if (r === 'aging')
+      downloadCSV(`aging-report-${d}.csv`, [['Customer', ...BUCKETS.map((b) => AGING_LABELS[b]), 'Total'], ...agingRows.map(({ s, a }) => [s.customer.name, ...BUCKETS.map((b) => a[b]), sum(BUCKETS.map((b) => a[b]))])])
+    if (r === 'overdue')
+      downloadCSV(`overdue-report-${d}.csv`, [['Order', 'Customer', 'Order date', 'Due date', 'Days late', 'Total', 'Paid', 'Balance'], ...overdueRows.map(({ o, s }) => [o.order.orderNo, s.customer.name, o.order.date, o.order.dueDate, -o.daysToDue, o.total, o.paid, o.balance])])
+    if (r === 'collections')
+      downloadCSV(`collections-${from}-to-${to}.csv`, [['Date', 'Customer', 'Method', 'Reference', 'Amount'], ...collections.map((p) => [p.date, cname(p.customerId), p.method, p.reference, p.amount])])
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Reports"
+        subtitle="Generate, print or export to Excel (CSV)"
+        actions={
+          <>
+            <Button variant="secondary" onClick={exportCSV}>Export CSV</Button>
+            <Button variant="secondary" onClick={() => window.print()}>Print / PDF</Button>
+          </>
+        }
+      />
+      <div className="mb-4">
+        <Tabs value={r} onChange={setR} tabs={[{ id: 'limits', label: 'Limits & balances' }, { id: 'aging', label: 'Aging' }, { id: 'overdue', label: `Overdue (${overdueRows.length})` }, { id: 'collections', label: 'Collections' }]} />
+      </div>
+
+      <Card
+        title={
+          <span>
+            {titles[r]}
+            <span className="ml-2 font-normal text-slate-500">· {data.settings.businessName} · {r === 'collections' ? `${formatDate(from)} – ${formatDate(to)}` : `as of ${formatDate(asOf)}`}</span>
+          </span>
+        }
+        actions={
+          r === 'limits' ? (
+            <label className="no-print flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+              <input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} className="rounded border-slate-300 text-indigo-600" />
+              Only near / over limit
+            </label>
+          ) : r === 'collections' ? (
+            <div className="no-print flex items-center gap-2 text-sm">
+              <Input type="date" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} className="!w-auto !py-1" />
+              <span className="text-slate-400">to</span>
+              <Input type="date" aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} className="!w-auto !py-1" />
+            </div>
+          ) : null
+        }
+        bodyClass=""
+      >
+        {r === 'limits' && (
+          <>
+            <div className="flex flex-wrap gap-4 border-b border-slate-100 px-5 py-3 text-xs text-slate-600">
+              <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-red-200 ring-1 ring-red-400" /> Reached / exceeded maximum limit</span>
+              <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-amber-200 ring-1 ring-amber-400" /> Near limit (≥ {data.settings.warningThreshold}%)</span>
+              <span>Limit basis: <strong>{data.settings.limitBasis === 'outstanding' ? 'Outstanding balance' : 'Total purchases'}</strong></span>
+            </div>
+            {limitRows.length === 0 ? <EmptyState title="No customers to show" /> : (
+              <Table>
+                <thead><tr><Th>Customer</Th><Th right>Max limit</Th><Th right>Grace</Th><Th right>Purchases</Th><Th right>Paid</Th><Th right>Outstanding</Th><Th>Usage</Th><Th right>Overdue</Th><Th>Status</Th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {limitRows.map((s) => {
+                    const red = s.limitStatus === 'exceeded'
+                    return (
+                      <tr key={s.customer.id} data-testid="report-row" data-limit-status={s.limitStatus} className={cx(red ? 'row-exceeded bg-red-100/70 text-red-900' : s.limitStatus === 'warning' && 'bg-amber-50')}>
+                        <Td className={cx('font-medium', red && 'text-red-700')}>{s.customer.name}</Td>
+                        <Td right>{money(s.customer.creditLimit)}</Td>
+                        <Td right>{s.customer.gracePeriodDays}d</Td>
+                        <Td right>{money(s.totalPurchases)}</Td>
+                        <Td right>{money(s.totalPaid)}</Td>
+                        <Td right className={cx('font-semibold', red && 'text-red-700')}>{money(s.outstanding)}</Td>
+                        <Td><UsageMeter compact pct={s.usagePct} status={s.limitStatus} /></Td>
+                        <Td right className={s.overdueAmount > 0 ? 'text-red-600' : 'text-slate-400'}>{s.overdueAmount > 0 ? money(s.overdueAmount) : '—'}</Td>
+                        <Td><LimitBadge status={s.limitStatus} /></Td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+                <tfoot className="bg-slate-50 font-semibold">
+                  <tr>
+                    <Td>Total ({limitRows.length})</Td>
+                    <Td right>{money(sum(limitRows.map((s) => s.customer.creditLimit)))}</Td>
+                    <Td />
+                    <Td right>{money(sum(limitRows.map((s) => s.totalPurchases)))}</Td>
+                    <Td right>{money(sum(limitRows.map((s) => s.totalPaid)))}</Td>
+                    <Td right>{money(sum(limitRows.map((s) => s.outstanding)))}</Td>
+                    <Td />
+                    <Td right className="text-red-600">{money(sum(limitRows.map((s) => s.overdueAmount)))}</Td>
+                    <Td>{limitRows.filter((s) => s.limitStatus === 'exceeded').length} over limit</Td>
+                  </tr>
+                </tfoot>
+              </Table>
+            )}
+          </>
+        )}
+
+        {r === 'aging' &&
+          (agingRows.length === 0 ? <EmptyState title="No outstanding balances" /> : (
+            <Table>
+              <thead><tr><Th>Customer</Th>{BUCKETS.map((b) => <Th key={b} right>{AGING_LABELS[b]}</Th>)}<Th right>Total</Th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {agingRows.map(({ s, a }) => (
+                  <tr key={s.customer.id} className={cx(s.limitStatus === 'exceeded' && 'row-exceeded bg-red-50')}>
+                    <Td className={cx('font-medium', s.limitStatus === 'exceeded' && 'text-red-700')}>{s.customer.name}</Td>
+                    {BUCKETS.map((b) => <Td key={b} right className={cx(a[b] === 0 ? 'text-slate-300' : b !== 'current' && 'text-red-600')}>{a[b] ? money(a[b]) : '—'}</Td>)}
+                    <Td right className="font-semibold">{money(sum(BUCKETS.map((b) => a[b])))}</Td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="bg-slate-50 font-semibold">
+                <tr><Td>Total</Td>{BUCKETS.map((b) => <Td key={b} right>{money(sum(agingRows.map(({ a }) => a[b])))}</Td>)}<Td right>{money(sum(agingRows.flatMap(({ a }) => BUCKETS.map((b) => a[b]))))}</Td></tr>
+              </tfoot>
+            </Table>
+          ))}
+
+        {r === 'overdue' &&
+          (overdueRows.length === 0 ? <EmptyState title="No overdue orders 🎉" /> : (
+            <Table>
+              <thead><tr><Th>Order</Th><Th>Customer</Th><Th>Order date</Th><Th>Due date</Th><Th right>Grace</Th><Th right>Total</Th><Th right>Paid</Th><Th right>Balance</Th><Th>Status</Th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {overdueRows.map(({ o, s }) => (
+                  <tr key={o.order.id}>
+                    <Td className="font-medium">{o.order.orderNo}</Td>
+                    <Td className={cx(s.limitStatus === 'exceeded' && 'font-medium text-red-700')}>{s.customer.name}</Td>
+                    <Td>{formatDate(o.order.date)}</Td>
+                    <Td className="text-red-600">{formatDate(o.order.dueDate)}</Td>
+                    <Td right>{s.customer.gracePeriodDays}d</Td>
+                    <Td right>{money(o.total)}</Td>
+                    <Td right>{money(o.paid)}</Td>
+                    <Td right className="font-semibold text-red-600">{money(o.balance)}</Td>
+                    <Td><OrderStatusBadge status={o.status} daysToDue={o.daysToDue} /></Td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="bg-slate-50 font-semibold"><tr><Td colSpan={7}>Total overdue</Td><Td right className="text-red-600">{money(sum(overdueRows.map(({ o }) => o.balance)))}</Td><Td /></tr></tfoot>
+            </Table>
+          ))}
+
+        {r === 'collections' &&
+          (collections.length === 0 ? <EmptyState title="No payments in this period" /> : (
+            <>
+              <div className="grid grid-cols-2 gap-4 border-b border-slate-100 px-5 py-4 sm:grid-cols-4">
+                {(['Cash', 'Bank transfer', 'Cheque', 'Card'] as const).map((m) => (
+                  <div key={m}><p className="text-xs text-slate-500">{m}</p><p className="tabular font-semibold">{money(sum(collections.filter((p) => p.method === m).map((p) => p.amount)))}</p></div>
+                ))}
+              </div>
+              <Table>
+                <thead><tr><Th>Date</Th><Th>Customer</Th><Th>Method</Th><Th>Reference</Th><Th right>Amount</Th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {collections.map((p) => (
+                    <tr key={p.id}><Td>{formatDate(p.date)}</Td><Td>{cname(p.customerId)}</Td><Td>{p.method}</Td><Td className="text-slate-500">{p.reference || '—'}</Td><Td right className="font-medium text-emerald-700">{money(p.amount)}</Td></tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-slate-50 font-semibold"><tr><Td colSpan={4}>Total collected ({collections.length})</Td><Td right className="text-emerald-700">{money(sum(collections.map((p) => p.amount)))}</Td></tr></tfoot>
+              </Table>
+            </>
+          ))}
+      </Card>
+    </>
+  )
+}

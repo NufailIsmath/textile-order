@@ -1,0 +1,386 @@
+import { useMemo, useState } from 'react'
+import { autoAllocate, orderTotal, projectedUsage, round2 } from '../lib/calc'
+import { addDays, formatDate, today } from '../lib/dates'
+import { uid } from '../lib/id'
+import { useMoney, useStore } from '../lib/store'
+import { PAYMENT_METHODS, type Customer, type Order, type OrderItem, type Payment, type PaymentMethod } from '../lib/types'
+import { Button, Field, Input, LimitBadge, Modal, Select, Textarea, cx } from './ui'
+
+/* ---------------------------------- Customer --------------------------------- */
+
+export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: Customer; onSaved?: (c: Customer) => void }) {
+  const { upsertCustomer, data } = useStore()
+  const [c, setC] = useState<Customer>(
+    () =>
+      initial ?? {
+        id: uid(),
+        name: '',
+        contactPerson: '',
+        phone: '',
+        email: '',
+        address: '',
+        creditLimit: 100_000,
+        gracePeriodDays: 30,
+        notes: '',
+        createdAt: today(),
+      },
+  )
+  const [touched, setTouched] = useState(false)
+  const set = <K extends keyof Customer>(k: K, v: Customer[K]) => setC((p) => ({ ...p, [k]: v }))
+  const errors = {
+    name: !c.name.trim() ? 'Customer name is required' : data.customers.some((x) => x.id !== c.id && x.name.trim().toLowerCase() === c.name.trim().toLowerCase()) ? 'A customer with this name already exists' : '',
+    creditLimit: !(c.creditLimit >= 0) ? 'Enter a valid limit' : '',
+    gracePeriodDays: !(c.gracePeriodDays >= 0) || !Number.isInteger(c.gracePeriodDays) ? 'Enter whole days (0 or more)' : '',
+  }
+  const valid = !Object.values(errors).some(Boolean)
+  const save = () => {
+    setTouched(true)
+    if (!valid) return
+    const saved = { ...c, name: c.name.trim() }
+    upsertCustomer(saved)
+    onSaved?.(saved)
+    onClose()
+  }
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={initial ? 'Edit customer' : 'New customer'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button onClick={save}>{initial ? 'Save changes' : 'Create customer'}</Button>
+        </>
+      }
+    >
+      <form className="grid grid-cols-1 gap-4 sm:grid-cols-2" onSubmit={(e) => (e.preventDefault(), save())}>
+        <Field label="Customer / business name" className="sm:col-span-2" error={touched ? errors.name : ''}>
+          {(id) => <Input id={id} value={c.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Silk Route Garments" />}
+        </Field>
+        <Field label="Contact person">{(id) => <Input id={id} value={c.contactPerson} onChange={(e) => set('contactPerson', e.target.value)} />}</Field>
+        <Field label="Phone">{(id) => <Input id={id} value={c.phone} onChange={(e) => set('phone', e.target.value)} />}</Field>
+        <Field label="Email" className="sm:col-span-2">{(id) => <Input id={id} type="email" value={c.email} onChange={(e) => set('email', e.target.value)} />}</Field>
+        <Field label="Address" className="sm:col-span-2">{(id) => <Input id={id} value={c.address} onChange={(e) => set('address', e.target.value)} />}</Field>
+        <div className="sm:col-span-2 rounded-lg bg-indigo-50/60 p-4 ring-1 ring-indigo-100">
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-indigo-700">Credit terms</p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label={`Maximum purchase limit (${data.settings.currency})`} error={touched ? errors.creditLimit : ''} hint="Customer turns red when this is reached">
+              {(id) => <Input id={id} type="number" min={0} step="1000" value={Number.isNaN(c.creditLimit) ? '' : c.creditLimit} onChange={(e) => set('creditLimit', e.target.valueAsNumber)} />}
+            </Field>
+            <Field label="Grace period (days)" error={touched ? errors.gracePeriodDays : ''} hint="Days after order date before payment is overdue">
+              {(id) => <Input id={id} type="number" min={0} step={1} value={Number.isNaN(c.gracePeriodDays) ? '' : c.gracePeriodDays} onChange={(e) => set('gracePeriodDays', e.target.valueAsNumber)} />}
+            </Field>
+          </div>
+        </div>
+        <Field label="Notes" className="sm:col-span-2">{(id) => <Textarea id={id} value={c.notes} onChange={(e) => set('notes', e.target.value)} />}</Field>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  )
+}
+
+/* ----------------------------------- Order ----------------------------------- */
+
+const emptyItem = (): OrderItem => ({ id: uid(), product: '', quantity: 1, unit: 'm', rate: 0 })
+
+export function OrderForm({ open, onClose, initial, customerId }: { open: boolean; onClose: () => void; initial?: Order; customerId?: string }) {
+  const { data, upsertOrder, summaryFor } = useStore()
+  const money = useMoney()
+  const firstCustomer = customerId ?? data.customers[0]?.id ?? ''
+  const [o, setO] = useState<Order>(() => {
+    if (initial) return structuredClone(initial)
+    const cust = data.customers.find((c) => c.id === firstCustomer)
+    const date = today()
+    const n = data.orders.reduce((m, x) => Math.max(m, Number(x.orderNo.replace(/\D/g, '')) || 0), 1000) + 1
+    return { id: uid(), orderNo: `ORD-${n}`, customerId: firstCustomer, date, dueDate: addDays(date, cust?.gracePeriodDays ?? 30), items: [emptyItem()], notes: '' }
+  })
+  const [dueTouched, setDueTouched] = useState(!!initial)
+  const [touched, setTouched] = useState(false)
+  const customer = data.customers.find((c) => c.id === o.customerId)
+
+  const set = <K extends keyof Order>(k: K, v: Order[K]) =>
+    setO((p) => {
+      const next = { ...p, [k]: v }
+      if (!dueTouched && (k === 'date' || k === 'customerId')) {
+        const cust = data.customers.find((c) => c.id === next.customerId)
+        next.dueDate = addDays(next.date, cust?.gracePeriodDays ?? 30)
+      }
+      return next
+    })
+  const setItem = (id: string, patch: Partial<OrderItem>) => setO((p) => ({ ...p, items: p.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) }))
+
+  const total = orderTotal({ ...o, items: o.items.map((i) => ({ ...i, quantity: i.quantity || 0, rate: i.rate || 0 })) })
+  const summary = summaryFor(o.customerId)
+  const projection = useMemo(() => {
+    if (!summary) return null
+    const previous = initial ? orderTotal(initial) : 0
+    return projectedUsage(summary, total - previous, data.settings)
+  }, [summary, total, initial, data.settings])
+
+  const errors = {
+    customer: !customer ? 'Choose a customer' : '',
+    orderNo: !o.orderNo.trim() ? 'Required' : data.orders.some((x) => x.id !== o.id && x.orderNo === o.orderNo.trim()) ? 'Order number already used' : '',
+    items: o.items.some((i) => !i.product.trim() || !(i.quantity > 0) || !(i.rate >= 0)) ? 'Each line needs a product, quantity > 0 and a rate' : '',
+    dueDate: o.dueDate < o.date ? 'Due date cannot be before order date' : '',
+  }
+  const valid = !Object.values(errors).some(Boolean)
+
+  const save = () => {
+    setTouched(true)
+    if (!valid) return
+    upsertOrder({ ...o, orderNo: o.orderNo.trim(), items: o.items.map((i) => ({ ...i, product: i.product.trim() })) })
+    onClose()
+  }
+
+  return (
+    <Modal
+      wide
+      open={open}
+      onClose={onClose}
+      title={initial ? `Edit order ${initial.orderNo}` : 'New order'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button onClick={save} variant={projection?.status === 'exceeded' ? 'danger' : 'primary'}>
+            {projection?.status === 'exceeded' ? 'Save anyway (over limit)' : initial ? 'Save changes' : 'Create order'}
+          </Button>
+        </>
+      }
+    >
+      <form className="space-y-5" onSubmit={(e) => (e.preventDefault(), save())}>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+          <Field label="Customer" className="sm:col-span-2" error={touched ? errors.customer : ''}>
+            {(id) => (
+              <Select id={id} value={o.customerId} onChange={(e) => set('customerId', e.target.value)} disabled={!!initial}>
+                {data.customers.length === 0 && <option value="">No customers yet</option>}
+                {data.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </Select>
+            )}
+          </Field>
+          <Field label="Order no." className="sm:col-span-2" error={touched ? errors.orderNo : ''}>
+            {(id) => <Input id={id} value={o.orderNo} onChange={(e) => set('orderNo', e.target.value)} />}
+          </Field>
+          <Field label="Order date" className="sm:col-span-2">{(id) => <Input id={id} type="date" value={o.date} onChange={(e) => e.target.value && set('date', e.target.value)} />}</Field>
+          <Field label="Payment due" className="sm:col-span-2" error={touched ? errors.dueDate : ''} hint={customer ? `Grace period: ${customer.gracePeriodDays} days` : undefined}>
+            {(id) => <Input id={id} type="date" value={o.dueDate} onChange={(e) => { setDueTouched(true); if (e.target.value) set('dueDate', e.target.value) }} />}
+          </Field>
+        </div>
+
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-medium text-slate-700">Items</p>
+            <Button size="sm" variant="secondary" onClick={() => setO((p) => ({ ...p, items: [...p.items, emptyItem()] }))}>+ Add line</Button>
+          </div>
+          <div className="overflow-hidden rounded-lg ring-1 ring-slate-200">
+            <div className="hidden grid-cols-12 gap-2 bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500 sm:grid">
+              <span className="col-span-5">Product / fabric</span><span className="col-span-2">Qty</span><span className="col-span-1">Unit</span><span className="col-span-2">Rate</span><span className="col-span-2 text-right">Amount</span>
+            </div>
+            {o.items.map((i, idx) => (
+              <div key={i.id} className="grid grid-cols-12 items-center gap-2 border-t border-slate-100 px-3 py-2 first:border-t-0 sm:first:border-t">
+                <Input aria-label={`Product ${idx + 1}`} className="col-span-12 sm:col-span-5" placeholder="e.g. Cotton poplin" value={i.product} onChange={(e) => setItem(i.id, { product: e.target.value })} />
+                <Input aria-label={`Quantity ${idx + 1}`} className="col-span-4 sm:col-span-2" type="number" min={0} step="any" value={Number.isNaN(i.quantity) ? '' : i.quantity} onChange={(e) => setItem(i.id, { quantity: e.target.valueAsNumber })} />
+                <Select aria-label={`Unit ${idx + 1}`} className="col-span-3 sm:col-span-1 !px-2" value={i.unit} onChange={(e) => setItem(i.id, { unit: e.target.value })}>
+                  {['m', 'yd', 'kg', 'pcs', 'roll'].map((u) => <option key={u}>{u}</option>)}
+                </Select>
+                <Input aria-label={`Rate ${idx + 1}`} className="col-span-5 sm:col-span-2" type="number" min={0} step="any" value={Number.isNaN(i.rate) ? '' : i.rate} onChange={(e) => setItem(i.id, { rate: e.target.valueAsNumber })} />
+                <div className="col-span-12 flex items-center justify-end gap-2 sm:col-span-2">
+                  <span className="tabular text-sm font-medium">{money(round2((i.quantity || 0) * (i.rate || 0)))}</span>
+                  <button type="button" aria-label={`Remove line ${idx + 1}`} disabled={o.items.length === 1} onClick={() => setO((p) => ({ ...p, items: p.items.filter((x) => x.id !== i.id) }))} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:invisible cursor-pointer">✕</button>
+                </div>
+              </div>
+            ))}
+            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-3 py-2.5">
+              <span className="text-sm font-medium text-slate-600">Order total</span>
+              <span className="tabular text-base font-semibold text-slate-900" data-testid="order-total">{money(total)}</span>
+            </div>
+          </div>
+          {touched && errors.items && <p className="mt-1 text-xs text-red-600">{errors.items}</p>}
+        </div>
+
+        {customer && projection && (
+          <div
+            data-testid="limit-projection"
+            className={cx(
+              'rounded-lg p-3 text-sm ring-1',
+              projection.status === 'exceeded' ? 'bg-red-50 text-red-800 ring-red-200' : projection.status === 'warning' ? 'bg-amber-50 text-amber-900 ring-amber-200' : 'bg-emerald-50 text-emerald-900 ring-emerald-200',
+            )}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                After this order, {customer.name}'s {data.settings.limitBasis === 'outstanding' ? 'outstanding balance' : 'total purchases'} will be{' '}
+                <strong className="tabular">{money(projection.value)}</strong> of {money(customer.creditLimit)} limit ({Number.isFinite(projection.pct) ? Math.round(projection.pct) : '∞'}%).
+              </span>
+              <LimitBadge status={projection.status} />
+            </div>
+          </div>
+        )}
+
+        <Field label="Notes">{(id) => <Textarea id={id} value={o.notes} onChange={(e) => set('notes', e.target.value)} />}</Field>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  )
+}
+
+/* ---------------------------------- Payment ---------------------------------- */
+
+export function PaymentForm({ open, onClose, initial, customerId, orderId }: { open: boolean; onClose: () => void; initial?: Payment; customerId?: string; orderId?: string }) {
+  const { data, upsertPayment, summaryFor, asOf } = useStore()
+  const money = useMoney()
+  const [p, setP] = useState<Payment>(() =>
+    initial
+      ? structuredClone(initial)
+      : { id: uid(), customerId: customerId ?? data.customers[0]?.id ?? '', date: today(), amount: NaN, method: 'Cash', reference: '', notes: '', allocations: [] },
+  )
+  const [touched, setTouched] = useState(false)
+  const summary = summaryFor(p.customerId)
+
+  // Balances per order excluding the payment being edited, so editing is consistent.
+  const openOrders = useMemo(() => {
+    if (!summary) return []
+    return summary.orders
+      .map((ov) => {
+        const prevThis = initial?.allocations.find((a) => a.orderId === ov.order.id)?.amount ?? 0
+        return { ...ov, paid: round2(ov.paid - prevThis), balance: round2(ov.total - (ov.paid - prevThis)) }
+      })
+      .filter((ov) => ov.balance > 0.004 || p.allocations.some((a) => a.orderId === ov.order.id))
+      .sort((a, b) => a.order.dueDate.localeCompare(b.order.dueDate))
+  }, [summary, initial, p.allocations])
+
+  const setAmount = (amount: number) => {
+    setP((prev) => ({ ...prev, amount, allocations: Number.isFinite(amount) && amount > 0 ? suggest(amount) : [] }))
+  }
+  const suggest = (amount: number) => {
+    if (orderId) {
+      const target = openOrders.find((o) => o.order.id === orderId)
+      if (target) {
+        const first = round2(Math.min(amount, target.balance))
+        const rest = autoAllocate(amount - first, openOrders.filter((o) => o.order.id !== orderId))
+        return [{ orderId, amount: first }, ...rest].filter((a) => a.amount > 0)
+      }
+    }
+    return autoAllocate(amount, openOrders)
+  }
+  const setAlloc = (oid: string, amount: number) =>
+    setP((prev) => {
+      const rest = prev.allocations.filter((a) => a.orderId !== oid)
+      return { ...prev, allocations: Number.isFinite(amount) && amount > 0 ? [...rest, { orderId: oid, amount: round2(amount) }] : rest }
+    })
+
+  const allocated = round2(p.allocations.reduce((s, a) => s + a.amount, 0))
+  const remainder = round2((p.amount || 0) - allocated)
+  const overAlloc = p.allocations.find((a) => {
+    const o = openOrders.find((x) => x.order.id === a.orderId)
+    return o && a.amount > o.balance + 0.004
+  })
+  const errors = {
+    customer: !summary ? 'Choose a customer' : '',
+    amount: !(p.amount > 0) ? 'Enter an amount greater than 0' : '',
+    alloc: remainder < -0.004 ? `Breakdown exceeds payment by ${money(-remainder)}` : overAlloc ? 'An allocation is larger than the order balance' : '',
+  }
+  const valid = !Object.values(errors).some(Boolean)
+  const save = () => {
+    setTouched(true)
+    if (!valid) return
+    upsertPayment({ ...p, amount: round2(p.amount) })
+    onClose()
+  }
+
+  return (
+    <Modal
+      wide
+      open={open}
+      onClose={onClose}
+      title={initial ? 'Edit payment' : 'Record payment'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button onClick={save}>{initial ? 'Save changes' : 'Record payment'}</Button>
+        </>
+      }
+    >
+      <form className="space-y-5" onSubmit={(e) => (e.preventDefault(), save())}>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Customer" error={touched ? errors.customer : ''}>
+            {(id) => (
+              <Select id={id} value={p.customerId} disabled={!!initial} onChange={(e) => setP((prev) => ({ ...prev, customerId: e.target.value, allocations: [] }))}>
+                {data.customers.length === 0 && <option value="">No customers yet</option>}
+                {data.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </Select>
+            )}
+          </Field>
+          <Field label="Payment date">{(id) => <Input id={id} type="date" value={p.date} onChange={(e) => e.target.value && setP((x) => ({ ...x, date: e.target.value }))} />}</Field>
+          <Field label={`Amount received (${data.settings.currency})`} error={touched ? errors.amount : ''} hint={summary ? `Current outstanding: ${money(summary.outstanding)}` : undefined}>
+            {(id) => <Input id={id} type="number" min={0} step="any" value={Number.isNaN(p.amount) ? '' : p.amount} onChange={(e) => setAmount(e.target.valueAsNumber)} />}
+          </Field>
+          <Field label="Method">
+            {(id) => (
+              <Select id={id} value={p.method} onChange={(e) => setP((x) => ({ ...x, method: e.target.value as PaymentMethod }))}>
+                {PAYMENT_METHODS.map((m) => <option key={m}>{m}</option>)}
+              </Select>
+            )}
+          </Field>
+          <Field label="Reference (cheque / transaction no.)" className="sm:col-span-2">{(id) => <Input id={id} value={p.reference} onChange={(e) => setP((x) => ({ ...x, reference: e.target.value }))} />}</Field>
+        </div>
+
+        <div>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-medium text-slate-700">Payment breakdown</p>
+              <p className="text-xs text-slate-500">How this payment is applied to the customer's open orders. Oldest due first by default — edit any line.</p>
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="secondary" disabled={!(p.amount > 0)} onClick={() => setP((x) => ({ ...x, allocations: suggest(x.amount) }))}>Auto-allocate</Button>
+              <Button size="sm" variant="ghost" onClick={() => setP((x) => ({ ...x, allocations: [] }))}>Clear</Button>
+            </div>
+          </div>
+          {openOrders.length === 0 ? (
+            <p className="rounded-lg bg-slate-50 px-4 py-6 text-center text-sm text-slate-500 ring-1 ring-slate-200">No unpaid orders — the full amount will be kept as an advance / credit.</p>
+          ) : (
+            <div className="overflow-hidden rounded-lg ring-1 ring-slate-200" data-testid="allocation-table">
+              <table className="min-w-full text-sm">
+                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-semibold">Order</th>
+                    <th className="px-3 py-2 text-left font-semibold">Due</th>
+                    <th className="px-3 py-2 text-right font-semibold">Balance</th>
+                    <th className="px-3 py-2 text-right font-semibold">Apply</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {openOrders.map((ov) => {
+                    const a = p.allocations.find((x) => x.orderId === ov.order.id)
+                    const late = ov.order.dueDate < asOf
+                    return (
+                      <tr key={ov.order.id}>
+                        <td className="px-3 py-2 font-medium">{ov.order.orderNo}</td>
+                        <td className={cx('px-3 py-2', late && 'text-red-600')}>{formatDate(ov.order.dueDate)}{late && ' (overdue)'}</td>
+                        <td className="tabular px-3 py-2 text-right">{money(ov.balance)}</td>
+                        <td className="px-3 py-1.5 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <Input aria-label={`Apply to ${ov.order.orderNo}`} type="number" min={0} step="any" className="!w-32 text-right" value={a?.amount ?? ''} placeholder="0" onChange={(e) => setAlloc(ov.order.id, e.target.valueAsNumber)} />
+                            <Button size="sm" variant="ghost" title="Pay full balance" onClick={() => setAlloc(ov.order.id, ov.balance)}>Full</Button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="mt-2 flex flex-wrap justify-end gap-x-6 gap-y-1 text-sm">
+            <span className="text-slate-500">Allocated: <strong className="tabular text-slate-900">{money(allocated)}</strong></span>
+            <span className={cx(remainder < -0.004 ? 'text-red-600' : 'text-slate-500')}>
+              {remainder < -0.004 ? 'Over by' : 'Advance / unallocated'}: <strong className="tabular" data-testid="unallocated">{money(Math.abs(remainder))}</strong>
+            </span>
+          </div>
+          {touched && errors.alloc && <p className="mt-1 text-right text-xs text-red-600">{errors.alloc}</p>}
+        </div>
+
+        <Field label="Notes">{(id) => <Textarea id={id} value={p.notes} onChange={(e) => setP((x) => ({ ...x, notes: e.target.value }))} />}</Field>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  )
+}
