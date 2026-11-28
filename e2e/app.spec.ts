@@ -1,0 +1,376 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const SHOTS = path.resolve(process.cwd(), 'screenshots')
+fs.mkdirSync(SHOTS, { recursive: true })
+
+// Screenshots are meant for humans: render at 2x.
+test.use({ deviceScaleFactor: 2 })
+
+const STORAGE_KEY = 'textile-ledger:v1'
+const OVER_LIMIT = ['Heritage Sarees', 'Silk Route Garments']
+
+async function shot(page: Page, name: string) {
+  await page.waitForLoadState('networkidle')
+  await page.screenshot({ path: path.join(SHOTS, name), fullPage: true })
+}
+
+/** Fresh seed data: clear storage, then reload so the app re-seeds. */
+async function freshApp(page: Page, hash = '/') {
+  await page.goto('/')
+  await page.evaluate(() => localStorage.clear())
+  await page.goto(`/#${hash}`)
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+}
+
+async function go(page: Page, hash: string) {
+  await page.goto(`/#${hash}`)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+}
+
+const customerRow = (page: Page, name: string) => page.getByTestId('customer-row').filter({ hasText: name })
+
+/** Parse a CSS color (rgb[a] or oklch) and decide whether it is a red tint. */
+async function isRedBackground(row: Locator): Promise<boolean> {
+  const bg = await row.evaluate((el) => getComputedStyle(el).backgroundColor)
+  const nums = (bg.match(/[\d.]+/g) ?? []).map(Number)
+  if (bg.startsWith('oklch')) {
+    const [l, c, h] = nums
+    return c > 0.005 && l < 0.995 && (h <= 40 || h >= 340)
+  }
+  if (bg.startsWith('rgb')) {
+    const [r, g, b, a = 1] = nums
+    return a > 0 && r > g + 5 && r > b + 5
+  }
+  return false
+}
+
+async function exceededNames(page: Page) {
+  const rows = page.locator('[data-testid="customer-row"][data-limit-status="exceeded"]')
+  const names: string[] = []
+  for (const r of await rows.all()) names.push(((await r.locator('td').first().locator('div').first().textContent()) ?? '').trim())
+  return names.sort()
+}
+
+async function openCustomer(page: Page, name: string) {
+  await go(page, '/customers')
+  await customerRow(page, name).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(name)
+}
+
+const headerStatus = (page: Page) => page.getByRole('heading', { level: 1 }).locator('[data-limit-status]')
+
+test.beforeEach(async ({ page }) => {
+  await freshApp(page)
+})
+
+test('dashboard loads with stat cards', async ({ page }) => {
+  await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible()
+  for (const label of ['Total outstanding', 'Overdue (past grace)', 'Over limit', 'Collected this month']) {
+    await expect(page.getByText(label, { exact: true })).toBeVisible()
+  }
+  // "Over limit" card shows 2 seeded customers
+  const overLimitCard = page.getByText('Over limit', { exact: true }).locator('xpath=ancestor::div[2]')
+  await expect(overLimitCard).toContainText('2')
+  await expect(page.getByText('Customers needing attention')).toBeVisible()
+  await expect(page.getByText('Receivables aging')).toBeVisible()
+  await shot(page, '01-dashboard.png')
+})
+
+test('customers list shows exactly the over-limit customers in red', async ({ page }) => {
+  await go(page, '/customers')
+  await expect(page.getByTestId('customer-row')).toHaveCount(10)
+  expect(await exceededNames(page)).toEqual(OVER_LIMIT)
+
+  for (const row of await page.getByTestId('customer-row').all()) {
+    const status = await row.getAttribute('data-limit-status')
+    const red = await isRedBackground(row)
+    if (status === 'exceeded') {
+      await expect(row).toHaveClass(/row-exceeded/)
+      expect(red, `${await row.textContent()} should be red`).toBe(true)
+    } else {
+      await expect(row).not.toHaveClass(/row-exceeded/)
+      expect(red, `${await row.textContent()} should not be red`).toBe(false)
+    }
+  }
+  // near-limit customers
+  for (const n of ['Royal Weave Boutique', 'Blue Loom Fashions', 'Elite Uniforms']) {
+    await expect(customerRow(page, n)).toHaveAttribute('data-limit-status', 'warning')
+  }
+  // filter: Limit exceeded
+  await page.getByLabel('Filter').selectOption('exceeded')
+  await expect(page.getByTestId('customer-row')).toHaveCount(2)
+  await page.getByLabel('Filter').selectOption('all')
+  await shot(page, '02-customers.png')
+
+  // detail of an over-limit customer
+  await customerRow(page, 'Silk Route Garments').click()
+  await expect(headerStatus(page)).toHaveAttribute('data-limit-status', 'exceeded')
+  await expect(page.getByRole('alert')).toContainText('Maximum purchase limit reached')
+  await shot(page, '03-customer-detail-over-limit.png')
+})
+
+test('create a new customer with limit and grace period', async ({ page }) => {
+  await go(page, '/customers')
+  await page.getByRole('button', { name: '+ New customer' }).first().click()
+  const dlg = page.getByRole('dialog', { name: 'New customer' })
+  await expect(dlg).toBeVisible()
+
+  // validation: name required
+  await dlg.getByRole('button', { name: 'Create customer' }).click()
+  await expect(dlg.getByText('Customer name is required')).toBeVisible()
+
+  await dlg.getByLabel('Customer / business name').fill('Lotus Linen House')
+  await dlg.getByLabel('Contact person').fill('Priya N')
+  await dlg.getByLabel(/Maximum purchase limit/).fill('75000')
+  await dlg.getByLabel('Grace period (days)').fill('21')
+  await dlg.getByRole('button', { name: 'Create customer' }).click()
+  await expect(dlg).toBeHidden()
+
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Lotus Linen House')
+  await expect(headerStatus(page)).toHaveAttribute('data-limit-status', 'ok')
+  const profile = page.locator('section').filter({ hasText: 'Credit profile' })
+  await expect(profile).toContainText('21 days')
+  await expect(profile).toContainText(/75,000/)
+
+  await go(page, '/customers')
+  await expect(page.getByTestId('customer-row')).toHaveCount(11)
+  await expect(customerRow(page, 'Lotus Linen House')).toHaveAttribute('data-limit-status', 'ok')
+
+  // duplicate name rejected
+  await page.getByRole('button', { name: '+ New customer' }).first().click()
+  const dlg2 = page.getByRole('dialog', { name: 'New customer' })
+  await dlg2.getByLabel('Customer / business name').fill('lotus linen house')
+  await dlg2.getByRole('button', { name: 'Create customer' }).click()
+  await expect(dlg2.getByText('A customer with this name already exists')).toBeVisible()
+})
+
+test('order pushing customer over limit warns, turns red; payment breakdown brings it back', async ({ page }) => {
+  // Royal Weave: outstanding 150,000 of 180,000 limit (warning)
+  await openCustomer(page, 'Royal Weave Boutique')
+  await expect(headerStatus(page)).toHaveAttribute('data-limit-status', 'warning')
+
+  await page.getByRole('button', { name: '+ New order' }).first().click()
+  const od = page.getByRole('dialog', { name: 'New order' })
+  await expect(od).toBeVisible()
+  // due date defaults to order date + 45 day grace
+  await expect(od.getByText('Grace period: 45 days')).toBeVisible()
+  const orderDate = await od.getByLabel('Order date').inputValue()
+  const due = await od.getByLabel('Payment due').inputValue()
+  expect((Date.parse(due) - Date.parse(orderDate)) / 86_400_000).toBe(45)
+
+  await od.getByLabel('Product 1').fill('Silk satin')
+  await od.getByLabel('Quantity 1').fill('20')
+  await od.getByLabel('Rate 1').fill('1000')
+  const proj = od.getByTestId('limit-projection')
+  await expect(proj.locator('[data-limit-status]')).toHaveAttribute('data-limit-status', 'warning') // 170k = 94%
+  await od.getByLabel('Rate 1').fill('2000') // 40,000 => 190k of 180k
+  await expect(od.getByTestId('order-total')).toContainText('40,000')
+  await expect(proj.locator('[data-limit-status]')).toHaveAttribute('data-limit-status', 'exceeded')
+  await expect(proj).toContainText('106%')
+  await expect(proj).toHaveClass(/bg-red-50/)
+  expect(await isRedBackground(proj)).toBe(true)
+  await shot(page, '04-new-order-limit-warning.png')
+
+  await od.getByRole('button', { name: /Save anyway \(over limit\)/ }).click()
+  await expect(od).toBeHidden()
+  await expect(headerStatus(page)).toHaveAttribute('data-limit-status', 'exceeded')
+  await expect(page.getByRole('alert')).toContainText('Maximum purchase limit reached')
+  await expect(page.getByRole('cell', { name: 'ORD-1024' })).toBeVisible()
+
+  await go(page, '/customers')
+  await expect(customerRow(page, 'Royal Weave Boutique')).toHaveAttribute('data-limit-status', 'exceeded')
+  expect(await isRedBackground(customerRow(page, 'Royal Weave Boutique'))).toBe(true)
+  expect(await exceededNames(page)).toEqual([...OVER_LIMIT, 'Royal Weave Boutique'].sort())
+
+  // Record a payment of 50,000: auto-allocated oldest due first
+  await customerRow(page, 'Royal Weave Boutique').click()
+  await page.getByRole('button', { name: 'Record payment' }).first().click()
+  const pd = page.getByRole('dialog', { name: 'Record payment' })
+  await expect(pd).toBeVisible()
+  await pd.getByLabel(/Amount received/).fill('50000')
+  // ORD-1005 (12 sarees = 102,000, 60,000 paid earlier) balance 42,000, then ORD-1006
+  await expect(pd.getByLabel('Apply to ORD-1005')).toHaveValue('42000')
+  await expect(pd.getByLabel('Apply to ORD-1006')).toHaveValue('8000')
+  await expect(pd.getByLabel('Apply to ORD-1024')).toHaveValue('')
+  await expect(pd.getByTestId('unallocated')).toContainText(/\b0(\.00)?\b/)
+
+  // Manual edit of the breakdown: move part to the new order, leave some as advance
+  await pd.getByLabel('Apply to ORD-1006').fill('5000')
+  await pd.getByLabel('Apply to ORD-1024').fill('1000')
+  await expect(pd.getByTestId('unallocated')).toContainText('2,000')
+  await pd.getByLabel('Method').selectOption('Cheque')
+  await pd.getByLabel(/Reference/).fill('CHQ-777')
+
+  // over-allocation is rejected
+  await pd.getByLabel('Apply to ORD-1024').fill('60000')
+  await pd.getByRole('button', { name: 'Record payment' }).click()
+  await expect(pd.getByText(/Breakdown exceeds payment|larger than the order balance/)).toBeVisible()
+  await pd.getByLabel('Apply to ORD-1024').fill('1000')
+  await shot(page, '05-payment-breakdown.png')
+  await pd.getByRole('button', { name: 'Record payment' }).click()
+  await expect(pd).toBeHidden()
+
+  // 190,000 - 50,000 = 140,000 of 180,000 = 78% => back to OK (below 80% warning)
+  await expect(headerStatus(page)).toHaveAttribute('data-limit-status', 'ok')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+
+  // payment breakdown chips on Payments tab
+  await page.getByRole('tab', { name: /Payments/ }).click()
+  const payRow = page.getByRole('row').filter({ hasText: 'CHQ-777' })
+  await expect(payRow).toContainText('ORD-1005')
+  await expect(payRow).toContainText('42,000')
+  await expect(payRow).toContainText('ORD-1006')
+  await expect(payRow).toContainText('5,000')
+  await expect(payRow).toContainText('ORD-1024')
+  await expect(payRow).toContainText('Advance')
+
+  // Edit breakdown of the saved payment: allocate the advance to ORD-1006
+  await payRow.getByRole('button', { name: 'Edit breakdown' }).click()
+  const ed = page.getByRole('dialog', { name: 'Edit payment' })
+  await expect(ed.getByLabel('Apply to ORD-1006')).toHaveValue('5000')
+  await ed.getByLabel('Apply to ORD-1006').fill('7000')
+  await expect(ed.getByTestId('unallocated')).toContainText(/\b0(\.00)?\b/)
+  await ed.getByRole('button', { name: 'Save changes' }).click()
+  await expect(ed).toBeHidden()
+  await expect(payRow).toContainText('7,000')
+  await expect(payRow).not.toContainText('Advance')
+
+  await go(page, '/customers')
+  await expect(customerRow(page, 'Royal Weave Boutique')).not.toHaveAttribute('data-limit-status', 'exceeded')
+  expect(await isRedBackground(customerRow(page, 'Royal Weave Boutique'))).toBe(false)
+  expect(await exceededNames(page)).toEqual(OVER_LIMIT)
+})
+
+test('over-limit customer turns back from red once paid down', async ({ page }) => {
+  // Heritage Sarees: outstanding 144,000 of 140,000
+  await openCustomer(page, 'Heritage Sarees')
+  await expect(headerStatus(page)).toHaveAttribute('data-limit-status', 'exceeded')
+  await page.getByRole('button', { name: 'Record payment' }).first().click()
+  const pd = page.getByRole('dialog', { name: 'Record payment' })
+  await pd.getByLabel(/Amount received/).fill('4000') // exactly at the limit => still red
+  await pd.getByRole('button', { name: 'Record payment' }).click()
+  await expect(pd).toBeHidden()
+  await expect(headerStatus(page)).toHaveAttribute('data-limit-status', 'exceeded')
+
+  await page.getByRole('button', { name: 'Record payment' }).first().click()
+  await pd.getByLabel(/Amount received/).fill('60000')
+  await pd.getByRole('button', { name: 'Record payment' }).click()
+  await expect(pd).toBeHidden()
+  await expect(headerStatus(page)).toHaveAttribute('data-limit-status', 'ok') // 80k / 140k = 57%
+
+  await go(page, '/customers')
+  await expect(customerRow(page, 'Heritage Sarees')).toHaveAttribute('data-limit-status', 'ok')
+  expect(await exceededNames(page)).toEqual(['Silk Route Garments'])
+})
+
+test('reports tabs render and CSV export downloads', async ({ page }) => {
+  await go(page, '/reports')
+  const card = page.locator('section').filter({ has: page.getByRole('table') })
+
+  // limits
+  await expect(page.getByText('Customer limit & balance report')).toBeVisible()
+  await expect(page.getByTestId('report-row')).toHaveCount(10)
+  const exceeded = page.locator('[data-testid="report-row"][data-limit-status="exceeded"]')
+  await expect(exceeded).toHaveCount(2)
+  for (const r of await exceeded.all()) expect(await isRedBackground(r)).toBe(true)
+  await shot(page, '06-reports-limits.png')
+
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()])
+  expect(dl.suggestedFilename()).toMatch(/^limit-report-\d{4}-\d{2}-\d{2}\.csv$/)
+  const csv = fs.readFileSync((await dl.path())!, 'utf8')
+  const lines = csv.replace(/^﻿/, '').split('\n')
+  expect(lines[0]).toContain('Customer,Max limit')
+  expect(lines).toHaveLength(11)
+  expect(csv).toContain('Silk Route Garments')
+  expect(lines.filter((l) => l.includes('LIMIT EXCEEDED'))).toHaveLength(2)
+
+  await page.getByLabel('Only near / over limit').check()
+  await expect(page.getByTestId('report-row')).toHaveCount(5)
+
+  // aging
+  await page.getByRole('tab', { name: 'Aging' }).click()
+  await expect(page.getByText('Receivables aging report')).toBeVisible()
+  await expect(card.getByRole('columnheader', { name: '90+ days' })).toBeVisible()
+  await expect(card.getByRole('row').filter({ hasText: 'Silk Route Garments' })).toBeVisible()
+  await shot(page, '07-reports-aging.png')
+  const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()])
+  expect(dl2.suggestedFilename()).toMatch(/^aging-report-.*\.csv$/)
+
+  // overdue
+  await page.getByRole('tab', { name: /Overdue/ }).click()
+  await expect(page.getByText('Overdue orders report')).toBeVisible()
+  await expect(card.getByText('Total overdue')).toBeVisible()
+  expect(await card.locator('tbody tr').count()).toBeGreaterThan(0)
+  await expect(card.locator('tbody')).toContainText('Overdue')
+
+  // collections
+  await page.getByRole('tab', { name: 'Collections' }).click()
+  await expect(page.getByText('Payment collections report')).toBeVisible()
+  await expect(card.getByText(/Total collected/)).toBeVisible()
+  const [dl3] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()])
+  expect(dl3.suggestedFilename()).toMatch(/^collections-.*\.csv$/)
+})
+
+test('switching limit basis to total purchases changes statuses', async ({ page }) => {
+  await go(page, '/settings')
+  await page.getByLabel('Compare limit against').selectOption('purchases')
+  await go(page, '/customers')
+  await expect(page.getByText(/limit compared against total purchases/)).toBeVisible()
+  expect(await exceededNames(page)).toEqual([
+    'Blue Loom Fashions',
+    'Cotton Craft Ltd',
+    'Elite Uniforms',
+    'Heritage Sarees',
+    'Royal Weave Boutique',
+    'Silk Route Garments',
+  ])
+  for (const r of await page.locator('[data-testid="customer-row"][data-limit-status="exceeded"]').all()) {
+    expect(await isRedBackground(r)).toBe(true)
+  }
+  // switch back
+  await go(page, '/settings')
+  await page.getByLabel('Compare limit against').selectOption('outstanding')
+  await go(page, '/customers')
+  expect(await exceededNames(page)).toEqual(OVER_LIMIT)
+})
+
+test('data persists across reload', async ({ page }) => {
+  await go(page, '/customers')
+  await page.getByRole('button', { name: '+ New customer' }).first().click()
+  const dlg = page.getByRole('dialog', { name: 'New customer' })
+  await dlg.getByLabel('Customer / business name').fill('Persisted Prints')
+  await dlg.getByLabel(/Maximum purchase limit/).fill('0')
+  await dlg.getByRole('button', { name: 'Create customer' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Persisted Prints')
+
+  await go(page, '/settings')
+  await page.getByLabel('Compare limit against').selectOption('purchases')
+  await page.getByLabel('Business name').fill('Acme Textiles')
+
+  await page.reload()
+  await expect(page.getByLabel('Compare limit against')).toHaveValue('purchases')
+  await expect(page.getByLabel('Business name')).toHaveValue('Acme Textiles')
+  await go(page, '/customers')
+  await expect(page.getByTestId('customer-row')).toHaveCount(11)
+  await expect(customerRow(page, 'Persisted Prints')).toBeVisible()
+
+  const stored = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{}'), STORAGE_KEY)
+  expect(stored.customers).toHaveLength(11)
+  expect(stored.settings.limitBasis).toBe('purchases')
+})
+
+test('mobile customers view', async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  const m = await ctx.newPage()
+  await freshApp(m, '/customers')
+  await expect(m.getByRole('button', { name: 'Open menu' })).toBeVisible()
+  await expect(m.getByTestId('customer-row')).toHaveCount(10)
+  expect(await exceededNames(m)).toEqual(OVER_LIMIT)
+  const overflow = await m.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(overflow, 'page should not scroll horizontally').toBeLessThanOrEqual(1)
+  await shot(m, '08-mobile-customers.png')
+  await ctx.close()
+})
