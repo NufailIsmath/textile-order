@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Card, EmptyState, Input, LimitBadge, OrderStatusBadge, PageHeader, Table, Tabs, Td, Th, UsageMeter, cx } from '../components/ui'
+import { Button, Card, EmptyState, Input, LimitBadge, OrderStatusBadge, PageHeader, StatusIcon, Table, Tabs, Td, Th, UsageMeter, cx } from '../components/ui'
 import { agingFor, AGING_LABELS, round2, type AgingBucket } from '../lib/calc'
 import { downloadCSV } from '../lib/csv'
 import { addDays, formatDate } from '../lib/dates'
@@ -76,7 +76,7 @@ export default function Reports() {
               Only near / over limit
             </label>
           ) : r === 'collections' ? (
-            <div className="no-print flex items-center gap-2 text-sm">
+            <div className="no-print flex flex-wrap items-center gap-2 text-sm">
               <Input type="date" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} className="!w-auto !py-1" />
               <span className="text-slate-400">to</span>
               <Input type="date" aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} className="!w-auto !py-1" />
@@ -88,8 +88,8 @@ export default function Reports() {
         {r === 'limits' && (
           <>
             <div className="flex flex-wrap gap-4 border-b border-slate-100 px-5 py-3 text-xs text-slate-600">
-              <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-red-200 ring-1 ring-red-400" /> Reached / exceeded maximum limit</span>
-              <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-amber-200 ring-1 ring-amber-400" /> Near limit (≥ {data.settings.warningThreshold}%)</span>
+              <span className="flex items-center gap-1.5"><span className="grid h-4 w-4 place-items-center rounded bg-red-100 text-red-600 shadow-[inset_3px_0_0_var(--color-red-600)]"><StatusIcon status="exceeded" className="h-3 w-3" /></span> Reached / exceeded maximum limit</span>
+              <span className="flex items-center gap-1.5"><span className="grid h-4 w-4 place-items-center rounded bg-amber-100 text-amber-600 shadow-[inset_3px_0_0_var(--color-amber-400)]"><StatusIcon status="warning" className="h-3 w-3" /></span> Near limit (≥ {data.settings.warningThreshold}%)</span>
               <span>Limit basis: <strong>{data.settings.limitBasis === 'outstanding' ? 'Outstanding balance' : 'Total purchases'}</strong></span>
             </div>
             {limitRows.length === 0 ? <EmptyState title="No customers to show" /> : (
@@ -99,8 +99,8 @@ export default function Reports() {
                   {limitRows.map((s) => {
                     const red = s.limitStatus === 'exceeded'
                     return (
-                      <tr key={s.customer.id} data-testid="report-row" data-limit-status={s.limitStatus} className={cx(red ? 'row-exceeded bg-red-100/70 text-red-900' : s.limitStatus === 'warning' && 'bg-amber-50')}>
-                        <Td className={cx('font-medium', red && 'text-red-700')}>{s.customer.name}</Td>
+                      <tr key={s.customer.id} data-testid="report-row" data-limit-status={s.limitStatus} className={cx(red ? 'row-exceeded bg-red-100/70 text-red-900' : s.limitStatus === 'warning' && 'row-warning bg-amber-50')}>
+                        <Td className={cx('font-medium', red && 'text-red-700')}><span className="flex items-center gap-1.5">{red && <StatusIcon status="exceeded" className="h-4 w-4" />}{s.customer.name}</span></Td>
                         <Td right>{money(s.customer.creditLimit)}</Td>
                         <Td right>{s.customer.gracePeriodDays}d</Td>
                         <Td right>{money(s.totalPurchases)}</Td>
@@ -151,7 +151,7 @@ export default function Reports() {
           ))}
 
         {r === 'overdue' &&
-          (overdueRows.length === 0 ? <EmptyState title="No overdue orders 🎉" /> : (
+          (overdueRows.length === 0 ? <EmptyState title="No overdue orders" body="Every order is either paid or still inside its grace period." /> : (
             <Table>
               <thead><tr><Th>Order</Th><Th>Customer</Th><Th>Order date</Th><Th>Due date</Th><Th right>Grace</Th><Th right>Total</Th><Th right>Paid</Th><Th right>Balance</Th><Th>Status</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">

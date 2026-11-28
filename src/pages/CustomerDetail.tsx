@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CustomerForm, OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, ConfirmButton, EmptyState, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Tabs, Td, Th, UsageMeter, cx } from '../components/ui'
+import { Button, Card, ConfirmButton, EmptyState, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Tabs, Td, Th, UsageMeter, cx, useToast } from '../components/ui'
 import { allocatedTotal, ledger, unallocated } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -13,6 +13,7 @@ export default function CustomerDetail() {
   const { id = '' } = useParams()
   const { summaryFor, data, deleteCustomer, deleteOrder, deletePayment } = useStore()
   const money = useMoney()
+  const toast = useToast()
   const nav = useNavigate()
   const s = summaryFor(id)
   const [tab, setTab] = useState<Tab>('orders')
@@ -91,7 +92,7 @@ export default function CustomerDetail() {
           {s.orders.length === 0 ? (
             <EmptyState title="No orders yet" action={<Button onClick={() => setOrderModal({})}>+ New order</Button>} />
           ) : (
-            <Table>
+            <Table sticky={false}>
               <thead><tr><Th /><Th>Order</Th><Th>Date</Th><Th>Due</Th><Th right>Total</Th><Th right>Paid</Th><Th right>Balance</Th><Th>Status</Th><Th right>Actions</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {s.orders.map((o) => {
@@ -116,7 +117,7 @@ export default function CustomerDetail() {
                           <div className="flex justify-end gap-1">
                             {o.balance > 0 && <Button size="sm" variant="secondary" onClick={() => setPayModal({ orderId: o.order.id })}>Pay</Button>}
                             <Button size="sm" variant="ghost" onClick={() => setOrderModal({ order: o.order })}>Edit</Button>
-                            <ConfirmButton size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" message={`Delete order ${o.order.orderNo}? Payments applied to it will become customer credit.`} onConfirm={() => deleteOrder(o.order.id)}>Delete</ConfirmButton>
+                            <ConfirmButton size="sm" variant="dangerGhost" message={`Delete order ${o.order.orderNo}? Payments applied to it will become customer credit.`} onConfirm={() => { deleteOrder(o.order.id); toast(`Order ${o.order.orderNo} deleted`) }}>Delete</ConfirmButton>
                           </div>
                         </Td>
                       </tr>
@@ -185,7 +186,7 @@ export default function CustomerDetail() {
                     <Td right>
                       <div className="flex justify-end gap-1">
                         <Button size="sm" variant="ghost" onClick={() => setPayModal({ payment: p })}>Edit breakdown</Button>
-                        <ConfirmButton size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" message="Delete this payment?" onConfirm={() => deletePayment(p.id)}>Delete</ConfirmButton>
+                        <ConfirmButton size="sm" variant="dangerGhost" message="Delete this payment?" onConfirm={() => { deletePayment(p.id); toast('Payment deleted') }}>Delete</ConfirmButton>
                       </div>
                     </Td>
                   </tr>
@@ -221,7 +222,7 @@ export default function CustomerDetail() {
       )}
 
       <div className="no-print mt-10 flex justify-end">
-        <ConfirmButton variant="ghost" className="text-red-600 hover:bg-red-50" message={`Delete ${c.name} and ALL their orders and payments? This cannot be undone.`} onConfirm={() => { deleteCustomer(c.id); nav('/customers') }}>
+        <ConfirmButton variant="dangerGhost" message={`Delete ${c.name} and ALL their orders and payments? This cannot be undone.`} onConfirm={() => { deleteCustomer(c.id); toast(`${c.name} deleted`); nav('/customers') }}>
           Delete customer
         </ConfirmButton>
       </div>

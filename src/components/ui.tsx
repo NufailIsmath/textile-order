@@ -1,17 +1,70 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import type { LimitStatus, OrderStatus } from '../lib/calc'
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ')
 }
 
-type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
+type Variant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'dangerGhost'
 const VARIANTS: Record<Variant, string> = {
   primary: 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm focus-visible:outline-indigo-600',
-  secondary: 'bg-white text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 shadow-sm',
+  secondary: 'bg-white text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 shadow-sm focus-visible:outline-indigo-600',
   danger: 'bg-red-600 text-white hover:bg-red-700 shadow-sm focus-visible:outline-red-600',
-  ghost: 'text-slate-600 hover:bg-slate-100',
+  ghost: 'text-slate-600 hover:bg-slate-100 focus-visible:outline-indigo-600',
+  dangerGhost: 'text-red-600 hover:bg-red-50 hover:text-red-700 focus-visible:outline-red-600',
 }
+
+/* ---------------------------------- Icons ---------------------------------- */
+
+export function StatusIcon({ status, className = 'h-3.5 w-3.5' }: { status: LimitStatus; className?: string }) {
+  // Distinct shapes per status so the state is readable without colour.
+  if (status === 'exceeded')
+    return (
+      <svg viewBox="0 0 20 20" className={cx('shrink-0', className)} fill="currentColor" aria-hidden>
+        <path fillRule="evenodd" d="M8.5 2.6a1.7 1.7 0 0 1 3 0l6.3 11.6A1.7 1.7 0 0 1 16.3 17H3.7a1.7 1.7 0 0 1-1.5-2.8L8.5 2.6ZM10 7a.8.8 0 0 0-.8.8v3.5a.8.8 0 0 0 1.6 0V7.8A.8.8 0 0 0 10 7Zm0 8a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clipRule="evenodd" />
+      </svg>
+    )
+  if (status === 'warning')
+    return (
+      <svg viewBox="0 0 20 20" className={cx('shrink-0', className)} fill="currentColor" aria-hidden>
+        <path fillRule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-4.5a.9.9 0 0 0-.9.9v4a.9.9 0 0 0 1.8 0v-4a.9.9 0 0 0-.9-.9Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clipRule="evenodd" />
+      </svg>
+    )
+  return (
+    <svg viewBox="0 0 20 20" className={cx('shrink-0', className)} fill="currentColor" aria-hidden>
+      <path fillRule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.86-9.9a.75.75 0 0 0-1.22-.87l-3.24 4.53-1.6-1.6a.75.75 0 0 0-1.06 1.06l2.25 2.25a.75.75 0 0 0 1.14-.1l3.73-5.27Z" clipRule="evenodd" />
+    </svg>
+  )
+}
+
+/* ---------------------------------- Toasts --------------------------------- */
+
+type Toast = { id: number; text: string; tone: 'success' | 'warning' }
+const ToastCtx = createContext<(text: string, tone?: Toast['tone']) => void>(() => {})
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const push = useCallback((text: string, tone: Toast['tone'] = 'success') => {
+    const id = Date.now() + Math.random()
+    setToasts((t) => [...t.slice(-2), { id, text, tone }])
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500)
+  }, [])
+  return (
+    <ToastCtx.Provider value={push}>
+      {children}
+      <div className="no-print pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4 sm:bottom-6 sm:items-end sm:px-6" role="status" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={cx('toast-in pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-xl px-4 py-3 text-sm font-medium shadow-lg ring-1', t.tone === 'warning' ? 'bg-amber-50 text-amber-900 ring-amber-200' : 'bg-slate-900 text-white ring-slate-800')}>
+            <StatusIcon status={t.tone === 'warning' ? 'warning' : 'ok'} className={cx('h-5 w-5', t.tone === 'warning' ? 'text-amber-600' : 'text-emerald-400')} />
+            {t.text}
+          </div>
+        ))}
+      </div>
+    </ToastCtx.Provider>
+  )
+}
+
+export const useToast = () => useContext(ToastCtx)
 
 export function Button({ variant = 'primary', size = 'md', className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md' }) {
   return (
@@ -61,13 +114,14 @@ export function StatCard({ label, value, hint, tone = 'default', icon }: { label
     amber: 'text-amber-600',
     green: 'text-emerald-600',
   }
+  const accents = { default: '', red: 'border-l-4 border-l-red-500', amber: 'border-l-4 border-l-amber-400', green: '' }
   return (
-    <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-      <div className="flex items-center justify-between">
-        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
+    <div className={cx('min-w-0 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5', accents[tone])}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500 sm:text-xs">{label}</p>
         {icon && <span className="text-slate-400">{icon}</span>}
       </div>
-      <p className={cx('mt-2 text-2xl font-semibold tabular', tones[tone])}>{value}</p>
+      <p className={cx('mt-1.5 break-words text-lg leading-tight font-semibold tabular sm:mt-2 sm:text-2xl', tones[tone])}>{value}</p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </div>
   )
@@ -76,14 +130,14 @@ export function StatCard({ label, value, hint, tone = 'default', icon }: { label
 const LIMIT_STYLES: Record<LimitStatus, { badge: string; bar: string; label: string }> = {
   ok: { badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20', bar: 'bg-emerald-500', label: 'Within limit' },
   warning: { badge: 'bg-amber-50 text-amber-800 ring-amber-600/30', bar: 'bg-amber-500', label: 'Near limit' },
-  exceeded: { badge: 'bg-red-50 text-red-700 ring-red-600/30', bar: 'bg-red-600', label: 'Limit exceeded' },
+  exceeded: { badge: 'bg-red-600 text-white ring-red-700', bar: 'bg-red-600', label: 'Limit exceeded' },
 }
 
 export function LimitBadge({ status }: { status: LimitStatus }) {
   const s = LIMIT_STYLES[status]
   return (
-    <span className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', s.badge)} data-limit-status={status}>
-      <span className={cx('h-1.5 w-1.5 rounded-full', s.bar)} aria-hidden />
+    <span className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset', s.badge)} data-limit-status={status}>
+      <StatusIcon status={status} />
       {s.label}
     </span>
   )
@@ -101,7 +155,7 @@ export function UsageMeter({ pct, status, compact }: { pct: number; status: Limi
         aria-valuenow={Math.round(shown)}
         aria-label="Credit limit usage"
       >
-        <div className={cx('h-full rounded-full transition-all', LIMIT_STYLES[status].bar)} style={{ width: `${Math.min(100, shown)}%` }} />
+        <div className={cx('h-full rounded-full transition-all', LIMIT_STYLES[status].bar, status === 'exceeded' && 'bar-striped')} style={{ width: `${Math.min(100, shown)}%` }} />
       </div>
       <span className={cx('tabular text-xs font-medium', status === 'exceeded' ? 'text-red-600' : status === 'warning' ? 'text-amber-700' : 'text-slate-600')}>
         {Number.isFinite(pct) ? `${Math.round(pct)}%` : '∞'}
@@ -141,16 +195,22 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   }, [open, onClose])
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cx('w-full rounded-2xl bg-white shadow-xl', wide ? 'max-w-3xl' : 'max-w-lg')}>
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-start sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={cx('flex max-h-[calc(100dvh-1.5rem)] w-full flex-col rounded-t-2xl bg-white shadow-xl sm:max-h-[calc(100dvh-4rem)] sm:rounded-2xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4">
           <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-          <button onClick={onClose} className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer" aria-label="Close">
+          <button onClick={onClose} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-2 focus-visible:outline-indigo-600 cursor-pointer" aria-label="Close">
             <svg viewBox="0 0 20 20" className="h-5 w-5" fill="currentColor"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" /></svg>
           </button>
         </div>
-        <div className="px-6 py-5">{children}</div>
-        {footer && <div className="flex flex-wrap justify-end gap-2 rounded-b-2xl border-t border-slate-100 bg-slate-50 px-6 py-3">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">{children}</div>
+        {footer && <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-100 bg-slate-50 px-4 py-3 sm:rounded-b-2xl sm:px-6 [&>button]:flex-1 sm:[&>button]:flex-none">{footer}</div>}
       </div>
     </div>
   )
@@ -193,18 +253,19 @@ export function EmptyState({ title, body, action }: { title: string; body?: stri
   )
 }
 
-export function Table({ children }: { children: ReactNode }) {
+/** Wide tables scroll horizontally; the first column stays pinned so the owner always sees whose row it is. */
+export function Table({ children, sticky = true }: { children: ReactNode; sticky?: boolean }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="min-w-full divide-y divide-slate-200 text-sm">{children}</table>
+    <div className="scroll-x overflow-x-auto">
+      <table className={cx('min-w-full divide-y divide-slate-200 text-sm', sticky && 'tbl-sticky')}>{children}</table>
     </div>
   )
 }
 export function Th({ children, right, className }: { children?: ReactNode; right?: boolean; className?: string }) {
-  return <th scope="col" className={cx('whitespace-nowrap bg-slate-50 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500', right ? 'text-right' : 'text-left', className)}>{children}</th>
+  return <th scope="col" className={cx('whitespace-nowrap bg-slate-50 px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500', right ? 'text-right' : 'text-left', className)}>{children}</th>
 }
 export function Td({ children, right, className, ...rest }: { children?: ReactNode; right?: boolean; className?: string; colSpan?: number }) {
-  return <td {...rest} className={cx('whitespace-nowrap px-4 py-3', right && 'text-right tabular', className)}>{children}</td>
+  return <td {...rest} className={cx('whitespace-nowrap px-3 py-3', right && 'text-right tabular', className)}>{children}</td>
 }
 
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { id: T; label: ReactNode }[] }) {

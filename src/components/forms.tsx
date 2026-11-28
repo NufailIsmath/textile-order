@@ -4,12 +4,14 @@ import { addDays, formatDate, today } from '../lib/dates'
 import { uid } from '../lib/id'
 import { useMoney, useStore } from '../lib/store'
 import { PAYMENT_METHODS, type Customer, type Order, type OrderItem, type Payment, type PaymentMethod } from '../lib/types'
-import { Button, Field, Input, LimitBadge, Modal, Select, Textarea, cx } from './ui'
+import { Button, Field, Input, LimitBadge, Modal, Select, StatusIcon, Textarea, cx, useToast } from './ui'
 
 /* ---------------------------------- Customer --------------------------------- */
 
 export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: Customer; onSaved?: (c: Customer) => void }) {
   const { upsertCustomer, data } = useStore()
+  const money = useMoney()
+  const toast = useToast()
   const [c, setC] = useState<Customer>(
     () =>
       initial ?? {
@@ -38,6 +40,7 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
     if (!valid) return
     const saved = { ...c, name: c.name.trim() }
     upsertCustomer(saved)
+    toast(initial ? `Saved changes to ${saved.name}` : `Customer ${saved.name} added`)
     onSaved?.(saved)
     onClose()
   }
@@ -58,17 +61,17 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
           {(id) => <Input id={id} value={c.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Silk Route Garments" />}
         </Field>
         <Field label="Contact person">{(id) => <Input id={id} value={c.contactPerson} onChange={(e) => set('contactPerson', e.target.value)} />}</Field>
-        <Field label="Phone">{(id) => <Input id={id} value={c.phone} onChange={(e) => set('phone', e.target.value)} />}</Field>
+        <Field label="Phone">{(id) => <Input id={id} type="tel" inputMode="tel" value={c.phone} placeholder="e.g. 077 123 4567" onChange={(e) => set('phone', e.target.value)} />}</Field>
         <Field label="Email" className="sm:col-span-2">{(id) => <Input id={id} type="email" value={c.email} onChange={(e) => set('email', e.target.value)} />}</Field>
         <Field label="Address" className="sm:col-span-2">{(id) => <Input id={id} value={c.address} onChange={(e) => set('address', e.target.value)} />}</Field>
         <div className="sm:col-span-2 rounded-lg bg-indigo-50/60 p-4 ring-1 ring-indigo-100">
           <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-indigo-700">Credit terms</p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label={`Maximum purchase limit (${data.settings.currency})`} error={touched ? errors.creditLimit : ''} hint="Customer turns red when this is reached">
-              {(id) => <Input id={id} type="number" min={0} step="1000" value={Number.isNaN(c.creditLimit) ? '' : c.creditLimit} onChange={(e) => set('creditLimit', e.target.valueAsNumber)} />}
+            <Field label={`Maximum purchase limit (${data.settings.currency})`} error={touched ? errors.creditLimit : ''} hint={c.creditLimit > 0 ? `${money(c.creditLimit)} — customer turns red when this is reached` : 'Customer turns red when this is reached'}>
+              {(id) => <Input id={id} type="number" inputMode="numeric" min={0} step="1000" value={Number.isNaN(c.creditLimit) ? '' : c.creditLimit} onChange={(e) => set('creditLimit', e.target.valueAsNumber)} />}
             </Field>
             <Field label="Grace period (days)" error={touched ? errors.gracePeriodDays : ''} hint="Days after order date before payment is overdue">
-              {(id) => <Input id={id} type="number" min={0} step={1} value={Number.isNaN(c.gracePeriodDays) ? '' : c.gracePeriodDays} onChange={(e) => set('gracePeriodDays', e.target.valueAsNumber)} />}
+              {(id) => <Input id={id} type="number" inputMode="numeric" min={0} step={1} value={Number.isNaN(c.gracePeriodDays) ? '' : c.gracePeriodDays} onChange={(e) => set('gracePeriodDays', e.target.valueAsNumber)} />}
             </Field>
           </div>
         </div>
@@ -86,6 +89,7 @@ const emptyItem = (): OrderItem => ({ id: uid(), product: '', quantity: 1, unit:
 export function OrderForm({ open, onClose, initial, customerId }: { open: boolean; onClose: () => void; initial?: Order; customerId?: string }) {
   const { data, upsertOrder, summaryFor } = useStore()
   const money = useMoney()
+  const toast = useToast()
   const firstCustomer = customerId ?? data.customers[0]?.id ?? ''
   const [o, setO] = useState<Order>(() => {
     if (initial) return structuredClone(initial)
@@ -129,6 +133,10 @@ export function OrderForm({ open, onClose, initial, customerId }: { open: boolea
     setTouched(true)
     if (!valid) return
     upsertOrder({ ...o, orderNo: o.orderNo.trim(), items: o.items.map((i) => ({ ...i, product: i.product.trim() })) })
+    toast(
+      projection?.status === 'exceeded' ? `Order ${o.orderNo.trim()} saved — ${customer?.name} is over their limit` : `Order ${o.orderNo.trim()} saved (${money(total)})`,
+      projection?.status === 'exceeded' ? 'warning' : 'success',
+    )
     onClose()
   }
 
@@ -178,14 +186,15 @@ export function OrderForm({ open, onClose, initial, customerId }: { open: boolea
             {o.items.map((i, idx) => (
               <div key={i.id} className="grid grid-cols-12 items-center gap-2 border-t border-slate-100 px-3 py-2 first:border-t-0 sm:first:border-t">
                 <Input aria-label={`Product ${idx + 1}`} className="col-span-12 sm:col-span-5" placeholder="e.g. Cotton poplin" value={i.product} onChange={(e) => setItem(i.id, { product: e.target.value })} />
-                <Input aria-label={`Quantity ${idx + 1}`} className="col-span-4 sm:col-span-2" type="number" min={0} step="any" value={Number.isNaN(i.quantity) ? '' : i.quantity} onChange={(e) => setItem(i.id, { quantity: e.target.valueAsNumber })} />
+                <Input aria-label={`Quantity ${idx + 1}`} className="col-span-4 sm:col-span-2" type="number" inputMode="decimal" placeholder="Qty" min={0} step="any" value={Number.isNaN(i.quantity) ? '' : i.quantity} onChange={(e) => setItem(i.id, { quantity: e.target.valueAsNumber })} />
                 <Select aria-label={`Unit ${idx + 1}`} className="col-span-3 sm:col-span-1 !px-2" value={i.unit} onChange={(e) => setItem(i.id, { unit: e.target.value })}>
                   {['m', 'yd', 'kg', 'pcs', 'roll'].map((u) => <option key={u}>{u}</option>)}
                 </Select>
-                <Input aria-label={`Rate ${idx + 1}`} className="col-span-5 sm:col-span-2" type="number" min={0} step="any" value={Number.isNaN(i.rate) ? '' : i.rate} onChange={(e) => setItem(i.id, { rate: e.target.valueAsNumber })} />
+                <Input aria-label={`Rate ${idx + 1}`} className="col-span-5 sm:col-span-2" type="number" inputMode="decimal" placeholder="Rate" min={0} step="any" value={Number.isNaN(i.rate) ? '' : i.rate} onChange={(e) => setItem(i.id, { rate: e.target.valueAsNumber })} />
                 <div className="col-span-12 flex items-center justify-end gap-2 sm:col-span-2">
-                  <span className="tabular text-sm font-medium">{money(round2((i.quantity || 0) * (i.rate || 0)))}</span>
-                  <button type="button" aria-label={`Remove line ${idx + 1}`} disabled={o.items.length === 1} onClick={() => setO((p) => ({ ...p, items: p.items.filter((x) => x.id !== i.id) }))} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:invisible cursor-pointer">✕</button>
+                  <span className="text-xs text-slate-400 sm:hidden">Amount</span>
+                  <span className="tabular truncate text-sm font-medium">{money(round2((i.quantity || 0) * (i.rate || 0)))}</span>
+                  <button type="button" aria-label={`Remove line ${idx + 1}`} disabled={o.items.length === 1} onClick={() => setO((p) => ({ ...p, items: p.items.filter((x) => x.id !== i.id) }))} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-red-600 disabled:invisible cursor-pointer">✕</button>
                 </div>
               </div>
             ))}
@@ -200,17 +209,31 @@ export function OrderForm({ open, onClose, initial, customerId }: { open: boolea
         {customer && projection && (
           <div
             data-testid="limit-projection"
+            role={projection.status === 'exceeded' ? 'alert' : undefined}
             className={cx(
-              'rounded-lg p-3 text-sm ring-1',
-              projection.status === 'exceeded' ? 'bg-red-50 text-red-800 ring-red-200' : projection.status === 'warning' ? 'bg-amber-50 text-amber-900 ring-amber-200' : 'bg-emerald-50 text-emerald-900 ring-emerald-200',
+              'flex gap-3 rounded-lg p-3 text-sm ring-1',
+              projection.status === 'exceeded' ? 'border-l-4 border-l-red-600 bg-red-50 text-red-900 ring-red-200' : projection.status === 'warning' ? 'border-l-4 border-l-amber-400 bg-amber-50 text-amber-900 ring-amber-200' : 'bg-emerald-50 text-emerald-900 ring-emerald-200',
             )}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>
+            <StatusIcon status={projection.status} className={cx('mt-0.5 h-5 w-5', projection.status === 'exceeded' ? 'text-red-600' : projection.status === 'warning' ? 'text-amber-500' : 'text-emerald-600')} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold">
+                  {projection.status === 'exceeded'
+                    ? projection.value > customer.creditLimit
+                      ? `This order puts ${customer.name} over their limit by ${money(round2(projection.value - customer.creditLimit))}`
+                      : `This order brings ${customer.name} to their maximum limit`
+                    : projection.status === 'warning'
+                      ? `${customer.name} will be close to their limit`
+                      : `${customer.name} stays within their limit`}
+                </p>
+                <LimitBadge status={projection.status} />
+              </div>
+              <p className="mt-1">
                 After this order, {customer.name}'s {data.settings.limitBasis === 'outstanding' ? 'outstanding balance' : 'total purchases'} will be{' '}
                 <strong className="tabular">{money(projection.value)}</strong> of {money(customer.creditLimit)} limit ({Number.isFinite(projection.pct) ? Math.round(projection.pct) : '∞'}%).
-              </span>
-              <LimitBadge status={projection.status} />
+              </p>
+              {projection.status === 'exceeded' && <p className="mt-1 text-xs">You can still save it, but consider collecting payment first.</p>}
             </div>
           </div>
         )}
@@ -227,6 +250,7 @@ export function OrderForm({ open, onClose, initial, customerId }: { open: boolea
 export function PaymentForm({ open, onClose, initial, customerId, orderId }: { open: boolean; onClose: () => void; initial?: Payment; customerId?: string; orderId?: string }) {
   const { data, upsertPayment, summaryFor, asOf } = useStore()
   const money = useMoney()
+  const toast = useToast()
   const [p, setP] = useState<Payment>(() =>
     initial
       ? structuredClone(initial)
@@ -283,6 +307,7 @@ export function PaymentForm({ open, onClose, initial, customerId, orderId }: { o
     setTouched(true)
     if (!valid) return
     upsertPayment({ ...p, amount: round2(p.amount) })
+    toast(initial ? 'Payment updated' : `Payment of ${money(round2(p.amount))} recorded for ${data.customers.find((c) => c.id === p.customerId)?.name ?? 'customer'}`)
     onClose()
   }
 
@@ -310,8 +335,8 @@ export function PaymentForm({ open, onClose, initial, customerId, orderId }: { o
             )}
           </Field>
           <Field label="Payment date">{(id) => <Input id={id} type="date" value={p.date} onChange={(e) => e.target.value && setP((x) => ({ ...x, date: e.target.value }))} />}</Field>
-          <Field label={`Amount received (${data.settings.currency})`} error={touched ? errors.amount : ''} hint={summary ? `Current outstanding: ${money(summary.outstanding)}` : undefined}>
-            {(id) => <Input id={id} type="number" min={0} step="any" value={Number.isNaN(p.amount) ? '' : p.amount} onChange={(e) => setAmount(e.target.valueAsNumber)} />}
+          <Field label={`Amount received (${data.settings.currency})`} error={touched ? errors.amount : ''} hint={summary ? (p.amount > 0 ? `${money(p.amount)} · currently owes ${money(summary.outstanding)}` : `Currently owes: ${money(summary.outstanding)}`) : undefined}>
+            {(id) => <Input id={id} type="number" inputMode="decimal" placeholder="0" min={0} step="any" value={Number.isNaN(p.amount) ? '' : p.amount} onChange={(e) => setAmount(e.target.valueAsNumber)} />}
           </Field>
           <Field label="Method">
             {(id) => (
@@ -342,7 +367,7 @@ export function PaymentForm({ open, onClose, initial, customerId, orderId }: { o
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-3 py-2 text-left font-semibold">Order</th>
-                    <th className="px-3 py-2 text-left font-semibold">Due</th>
+                    <th className="hidden px-3 py-2 text-left font-semibold sm:table-cell">Due</th>
                     <th className="px-3 py-2 text-right font-semibold">Balance</th>
                     <th className="px-3 py-2 text-right font-semibold">Apply</th>
                   </tr>
@@ -353,12 +378,15 @@ export function PaymentForm({ open, onClose, initial, customerId, orderId }: { o
                     const late = ov.order.dueDate < asOf
                     return (
                       <tr key={ov.order.id}>
-                        <td className="px-3 py-2 font-medium">{ov.order.orderNo}</td>
-                        <td className={cx('px-3 py-2', late && 'text-red-600')}>{formatDate(ov.order.dueDate)}{late && ' (overdue)'}</td>
-                        <td className="tabular px-3 py-2 text-right">{money(ov.balance)}</td>
-                        <td className="px-3 py-1.5 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <Input aria-label={`Apply to ${ov.order.orderNo}`} type="number" min={0} step="any" className="!w-32 text-right" value={a?.amount ?? ''} placeholder="0" onChange={(e) => setAlloc(ov.order.id, e.target.valueAsNumber)} />
+                        <td className="px-3 py-2">
+                          <span className="block font-medium whitespace-nowrap">{ov.order.orderNo}</span>
+                          <span className={cx('block text-xs sm:hidden', late ? 'font-medium text-red-600' : 'text-slate-500')}>{late ? 'Overdue · ' : 'Due '}{formatDate(ov.order.dueDate)}</span>
+                        </td>
+                        <td className={cx('hidden px-3 py-2 sm:table-cell', late && 'font-medium text-red-600')}>{formatDate(ov.order.dueDate)}{late && ' (overdue)'}</td>
+                        <td className="tabular px-3 py-2 text-right whitespace-nowrap">{money(ov.balance)}</td>
+                        <td className="py-1.5 pr-2 pl-1 text-right sm:px-3">
+                          <div className="flex items-center justify-end gap-0.5 sm:gap-1">
+                            <Input aria-label={`Apply to ${ov.order.orderNo}`} type="number" inputMode="decimal" min={0} step="any" className="!w-24 text-right sm:!w-32" value={a?.amount ?? ''} placeholder="0" onChange={(e) => setAlloc(ov.order.id, e.target.valueAsNumber)} />
                             <Button size="sm" variant="ghost" title="Pay full balance" onClick={() => setAlloc(ov.order.id, ov.balance)}>Full</Button>
                           </div>
                         </td>
@@ -374,6 +402,9 @@ export function PaymentForm({ open, onClose, initial, customerId, orderId }: { o
             <span className={cx(remainder < -0.004 ? 'text-red-600' : 'text-slate-500')}>
               {remainder < -0.004 ? 'Over by' : 'Advance / unallocated'}: <strong className="tabular" data-testid="unallocated">{money(Math.abs(remainder))}</strong>
             </span>
+            {p.amount > 0 && Math.abs(remainder) <= 0.004 && (
+              <span className="inline-flex items-center gap-1 font-medium text-emerald-700"><StatusIcon status="ok" className="h-4 w-4" />Fully applied</span>
+            )}
           </div>
           {touched && errors.alloc && <p className="mt-1 text-right text-xs text-red-600">{errors.alloc}</p>}
         </div>

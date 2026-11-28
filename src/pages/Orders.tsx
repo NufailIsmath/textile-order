@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, EmptyState, Input, OrderStatusBadge, PageHeader, Select, Table, Td, Th, cx } from '../components/ui'
+import { Button, Card, EmptyState, Input, OrderStatusBadge, PageHeader, Select, StatusIcon, Table, Td, Th, cx } from '../components/ui'
 import { round2, type OrderStatus } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -32,18 +32,18 @@ export default function Orders() {
       <Card bodyClass="">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4">
           <Input type="search" placeholder="Search order no., customer, fabric…" value={q} onChange={(e) => setQ(e.target.value)} className="!w-full sm:!w-72" aria-label="Search orders" />
-          <Select aria-label="Customer filter" value={customer} onChange={(e) => setCustomer(e.target.value)} className="!w-auto">
+          <Select aria-label="Customer filter" value={customer} onChange={(e) => setCustomer(e.target.value)} className="min-w-0 flex-1 sm:!w-auto sm:flex-none">
             <option value="">All customers</option>
             {summaries.map((s) => <option key={s.customer.id} value={s.customer.id}>{s.customer.name}</option>)}
           </Select>
-          <Select aria-label="Status filter" value={status} onChange={(e) => setParams(e.target.value ? { status: e.target.value } : {})} className="!w-auto">
+          <Select aria-label="Status filter" value={status} onChange={(e) => setParams(e.target.value ? { status: e.target.value } : {})} className="min-w-0 flex-1 sm:!w-auto sm:flex-none">
             <option value="">All statuses</option>
             {STATUSES.map((s) => <option key={s}>{s}</option>)}
           </Select>
-          <span className="ml-auto text-sm text-slate-500">Showing {rows.length} · Balance <strong className="tabular text-slate-900">{money(totals.balance)}</strong></span>
+          <span className="w-full text-sm text-slate-500 sm:ml-auto sm:w-auto">Showing {rows.length} · Balance <strong className="tabular text-slate-900">{money(totals.balance)}</strong></span>
         </div>
         {rows.length === 0 ? (
-          <EmptyState title="No orders found" body={all.length ? 'Try clearing filters.' : 'Create the first order for a customer.'} />
+          <EmptyState title="No orders found" body={all.length ? 'Try clearing the filters above.' : data.customers.length ? 'Create the first order for a customer.' : 'Add a customer first, then record their orders here.'} action={!all.length && data.customers.length > 0 && <Button onClick={() => setModal({})}>+ New order</Button>} />
         ) : (
           <Table>
             <thead><tr><Th>Order</Th><Th>Customer</Th><Th>Items</Th><Th>Date</Th><Th>Due</Th><Th right>Total</Th><Th right>Paid</Th><Th right>Balance</Th><Th>Status</Th><Th right /></tr></thead>
@@ -51,7 +51,7 @@ export default function Orders() {
               {rows.map((o) => (
                 <tr key={o.order.id} className={cx('hover:bg-slate-50', o.status === 'Overdue' && 'bg-red-50/40')}>
                   <Td className="font-medium">{o.order.orderNo}</Td>
-                  <Td><Link to={`/customers/${o.customer.id}`} className={cx('hover:underline', o.limitStatus === 'exceeded' ? 'font-medium text-red-700' : 'text-indigo-700')}>{o.customer.name}</Link></Td>
+                  <Td><Link to={`/customers/${o.customer.id}`} className={cx('inline-flex items-center gap-1 hover:underline', o.limitStatus === 'exceeded' ? 'font-medium text-red-700' : 'text-indigo-700')} title={o.limitStatus === 'exceeded' ? 'Customer is over their maximum limit' : undefined}>{o.limitStatus === 'exceeded' && <StatusIcon status="exceeded" />}{o.customer.name}</Link></Td>
                   <Td className="max-w-[220px] truncate text-slate-500" >{o.order.items.map((i) => i.product).join(', ')}</Td>
                   <Td>{formatDate(o.order.date)}</Td>
                   <Td className={o.status === 'Overdue' ? 'text-red-600' : ''}>{formatDate(o.order.dueDate)}</Td>

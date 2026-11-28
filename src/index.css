@@ -5,13 +5,52 @@
 }
 
 html, body, #root { height: 100%; }
-body { @apply text-slate-800 antialiased; }
+body { @apply bg-slate-50 text-slate-800 antialiased; }
 
 .tabular { font-variant-numeric: tabular-nums; }
 
+/* Keyboard focus for clickable rows / cards */
+.row-link:focus-visible { outline: 2px solid var(--color-indigo-600); outline-offset: -2px; }
+
+/* ---- Pinned first column for wide tables ---- */
+.tbl-sticky > * > tr > :first-child:not([colspan]) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background-color: var(--sticky-bg, white);
+}
+.tbl-sticky > thead > tr > :first-child:not([colspan]),
+.tbl-sticky > tfoot > tr > :first-child:not([colspan]) { --sticky-bg: var(--color-slate-50); }
+.tbl-sticky > tbody > tr:hover > :first-child:not([colspan]) { --sticky-bg: var(--color-slate-50); }
+.tbl-sticky > tbody > tr.row-warning > :first-child:not([colspan]) { --sticky-bg: var(--color-amber-50); }
+.tbl-sticky > tbody > tr:is(.row-exceeded,.row-red) > :first-child:not([colspan]) { --sticky-bg: var(--color-red-50); }
+/* soft divider so the pinned column reads as separate while scrolling */
+.tbl-sticky > * > tr > :first-child:not([colspan])::after {
+  content: ""; position: absolute; top: 0; right: -1px; bottom: 0; width: 1px; background: var(--color-slate-200); opacity: .7;
+}
+
+/* ---- Over-limit rows: red tint + thick red left edge (not colour-only: rows also carry an icon + badge) ---- */
+tr:is(.row-exceeded,.row-red) { background-color: var(--color-red-50); }
+tr:is(.row-exceeded,.row-red):hover { background-color: var(--color-red-100); }
+tr:is(.row-exceeded,.row-red) > td:first-child { box-shadow: inset 4px 0 0 var(--color-red-600); }
+tr:is(.row-exceeded,.row-red):hover > td:first-child:not([colspan]) { --sticky-bg: var(--color-red-100); }
+tr.row-warning > td:first-child { box-shadow: inset 4px 0 0 var(--color-amber-400); }
+
+/* Striped fill for an exceeded meter: distinguishable from "full" without colour */
+.bar-striped {
+  background-image: repeating-linear-gradient(-45deg, rgb(255 255 255 / .35) 0 4px, transparent 4px 8px);
+}
+
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.toast-in { animation: toast-in .18s ease-out; }
+@media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } }
+
 @media print {
   .no-print { display: none !important; }
-  .print-full { margin: 0 !important; padding: 0 !important; }
+  .print-full { margin: 0 !important; padding: 0 !important; max-width: none !important; }
   body { background: white; }
-  tr.row-exceeded td { background: #fee2e2 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .scroll-x { overflow: visible !important; }
+  .tbl-sticky > * > tr > :first-child { position: static !important; }
+  tr:is(.row-exceeded,.row-red) td { background: #fee2e2 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tr:is(.row-exceeded,.row-red) > td:first-child { box-shadow: inset 4px 0 0 #dc2626 !important; }
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, EmptyState, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Td, Th, UsageMeter, cx } from '../components/ui'
+import { Button, Card, EmptyState, LimitBadge, OrderStatusBadge, PageHeader, StatCard, StatusIcon, Table, Td, Th, UsageMeter, cx } from '../components/ui'
 import { agingFor, AGING_LABELS, round2, type AgingBucket } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -60,7 +60,7 @@ export default function Dashboard() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Total outstanding" value={money(outstanding)} hint={`Across ${summaries.length} customers`} />
         <StatCard label="Overdue (past grace)" value={money(overdue)} tone={overdue > 0 ? 'red' : 'green'} hint={`${summaries.reduce((s, x) => s + x.overdueOrders, 0)} orders past due date`} />
         <StatCard label="Over limit" value={exceeded.length} tone={exceeded.length ? 'red' : 'green'} hint={`${warning.length} near limit (≥ ${data.settings.warningThreshold}%)`} />
@@ -72,12 +72,34 @@ export default function Dashboard() {
           {attention.length === 0 ? (
             <EmptyState title="All customers are within limits and on time" />
           ) : (
+            <>
+            <ul className="divide-y divide-slate-100 md:hidden">
+              {attention.map((s) => {
+                const red = s.limitStatus === 'exceeded'
+                return (
+                  <li key={s.customer.id}>
+                    <Link to={`/customers/${s.customer.id}`} className={cx('row-link block border-l-4 px-4 py-3', red ? 'border-l-red-600 bg-red-50' : s.limitStatus === 'warning' ? 'border-l-amber-400' : 'border-l-transparent')}>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className={cx('flex min-w-0 items-center gap-1.5 truncate font-medium', red ? 'text-red-700' : 'text-slate-900')}>{red && <StatusIcon status="exceeded" className="h-4 w-4" />}{s.customer.name}</span>
+                        <LimitBadge status={s.limitStatus} />
+                      </div>
+                      <div className="mt-2"><UsageMeter pct={s.usagePct} status={s.limitStatus} /></div>
+                      <div className="mt-1.5 flex justify-between text-xs text-slate-600">
+                        <span>Outstanding <strong className={cx('tabular', red ? 'text-red-700' : 'text-slate-900')}>{money(s.outstanding)}</strong></span>
+                        {s.overdueAmount > 0 && <span className="font-medium text-red-700">{money(s.overdueAmount)} overdue</span>}
+                      </div>
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+            <div className="hidden md:block">
             <Table>
               <thead><tr><Th>Customer</Th><Th>Limit usage</Th><Th right>Outstanding</Th><Th right>Overdue</Th><Th>Status</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {attention.map((s) => (
-                  <tr key={s.customer.id} onClick={() => nav(`/customers/${s.customer.id}`)} className={cx('cursor-pointer hover:bg-slate-50', s.limitStatus === 'exceeded' && 'bg-red-50/70 hover:bg-red-50')}>
-                    <Td className={cx('font-medium', s.limitStatus === 'exceeded' ? 'text-red-700' : 'text-slate-900')}>{s.customer.name}</Td>
+                  <tr key={s.customer.id} tabIndex={0} onClick={() => nav(`/customers/${s.customer.id}`)} onKeyDown={(e) => e.key === 'Enter' && nav(`/customers/${s.customer.id}`)} className={cx('row-link cursor-pointer hover:bg-slate-50', s.limitStatus === 'exceeded' ? 'row-red' : s.limitStatus === 'warning' && 'row-warning')}>
+                    <Td className={cx('font-medium', s.limitStatus === 'exceeded' ? 'text-red-700' : 'text-slate-900')}><span className="flex items-center gap-1.5">{s.limitStatus === 'exceeded' && <StatusIcon status="exceeded" className="h-4 w-4" />}{s.customer.name}</span></Td>
                     <Td><UsageMeter compact pct={s.usagePct} status={s.limitStatus} /></Td>
                     <Td right className={s.limitStatus === 'exceeded' ? 'font-semibold text-red-700' : ''}>{money(s.outstanding)}</Td>
                     <Td right className={s.overdueAmount > 0 ? 'text-red-600' : 'text-slate-400'}>{s.overdueAmount > 0 ? money(s.overdueAmount) : '—'}</Td>
@@ -86,6 +108,8 @@ export default function Dashboard() {
                 ))}
               </tbody>
             </Table>
+            </div>
+            </>
           )}
         </Card>
 
@@ -105,13 +129,31 @@ export default function Dashboard() {
 
       <Card className="mt-6" title="Most overdue orders" actions={<Link to="/orders?status=Overdue" className="text-sm font-medium text-indigo-600 hover:text-indigo-800">All overdue →</Link>} bodyClass="">
         {overdueOrders.length === 0 ? (
-          <EmptyState title="No overdue orders" />
+          <EmptyState title="No overdue orders" body="Every order is either paid or still inside its grace period." />
         ) : (
+          <>
+          <ul className="divide-y divide-slate-100 md:hidden">
+            {overdueOrders.map((o) => (
+              <li key={o.order.id}>
+                <Link to={`/customers/${o.customer.id}`} className="row-link flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-slate-900">{o.customer.name}</p>
+                    <p className="text-xs text-slate-500">{o.order.orderNo} · due {formatDate(o.order.dueDate)}</p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="tabular font-semibold text-red-700">{money(o.balance)}</p>
+                    <p className="text-xs font-medium text-red-700">{-o.daysToDue} days late</p>
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
           <Table>
             <thead><tr><Th>Order</Th><Th>Customer</Th><Th>Due date</Th><Th right>Balance</Th><Th>Status</Th></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {overdueOrders.map((o) => (
-                <tr key={o.order.id} className="cursor-pointer hover:bg-slate-50" onClick={() => nav(`/customers/${o.customer.id}`)}>
+                <tr key={o.order.id} tabIndex={0} className="row-link cursor-pointer hover:bg-slate-50" onClick={() => nav(`/customers/${o.customer.id}`)} onKeyDown={(e) => e.key === 'Enter' && nav(`/customers/${o.customer.id}`)}>
                   <Td className="font-medium">{o.order.orderNo}</Td>
                   <Td>{o.customer.name}</Td>
                   <Td>{formatDate(o.order.dueDate)}</Td>
@@ -121,6 +163,8 @@ export default function Dashboard() {
               ))}
             </tbody>
           </Table>
+          </div>
+          </>
         )}
       </Card>
 

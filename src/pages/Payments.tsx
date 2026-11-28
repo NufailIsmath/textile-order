@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PaymentForm } from '../components/forms'
-import { Button, Card, ConfirmButton, EmptyState, Input, PageHeader, Select, Table, Td, Th } from '../components/ui'
+import { Button, Card, ConfirmButton, EmptyState, Input, PageHeader, Select, Table, Td, Th, useToast } from '../components/ui'
 import { round2, unallocated } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -10,6 +10,7 @@ import { PAYMENT_METHODS, type Payment } from '../lib/types'
 export default function Payments() {
   const { data, deletePayment } = useStore()
   const money = useMoney()
+  const toast = useToast()
   const [customer, setCustomer] = useState('')
   const [method, setMethod] = useState('')
   const [from, setFrom] = useState('')
@@ -41,7 +42,7 @@ export default function Payments() {
           <span className="ml-auto text-sm text-slate-500">{rows.length} payments · <strong className="tabular text-emerald-700">{money(total)}</strong></span>
         </div>
         {rows.length === 0 ? (
-          <EmptyState title="No payments found" />
+          <EmptyState title="No payments found" body={data.payments.length ? 'Try clearing the filters above.' : 'Record the first payment you receive from a customer.'} action={!data.payments.length && data.customers.length > 0 && <Button onClick={() => setModal({})}>Record payment</Button>} />
         ) : (
           <Table>
             <thead><tr><Th>Date</Th><Th>Customer</Th><Th>Method</Th><Th>Reference</Th><Th right>Amount</Th><Th>Applied to</Th><Th right /></tr></thead>
@@ -62,7 +63,7 @@ export default function Payments() {
                   <Td right>
                     <div className="flex justify-end gap-1">
                       <Button size="sm" variant="ghost" onClick={() => setModal({ payment: p })}>Edit</Button>
-                      <ConfirmButton size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" message="Delete this payment?" onConfirm={() => deletePayment(p.id)}>Delete</ConfirmButton>
+                      <ConfirmButton size="sm" variant="dangerGhost" message="Delete this payment?" onConfirm={() => { deletePayment(p.id); toast('Payment deleted') }}>Delete</ConfirmButton>
                     </div>
                   </Td>
                 </tr>
