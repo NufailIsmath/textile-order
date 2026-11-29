@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Card, ConfirmButton, Field, Input, PageHeader, Select, Table, Td, Th } from '../components/ui'
 import type { Member, Role } from '../lib/remote'
 import { normalizeData, readLocalData, useStore } from '../lib/store'
+import { supabaseHost } from '../lib/supabase'
 import type { LimitBasis } from '../lib/types'
 
 export default function SettingsPage() {
@@ -35,6 +36,34 @@ export default function SettingsPage() {
     <>
       <PageHeader title="Settings" />
       <div className="grid max-w-3xl gap-6">
+        <Card title="Connection">
+          {isCloud ? (
+            <div className="flex items-start gap-3 text-sm" data-testid="connection-status">
+              <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />
+              <div>
+                <p className="font-medium text-slate-900">Cloud — shared database with sign-in</p>
+                <p className="text-slate-600">Connected to <span className="font-mono text-xs">{supabaseHost}</span> as {cloud?.email} ({cloud?.role}).</p>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-start gap-3 text-sm" data-testid="connection-status">
+              <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-amber-500" aria-hidden />
+              <div>
+                <p className="font-medium text-slate-900">Browser only — no sign-in</p>
+                <p className="text-slate-600">This copy of the app was built without Supabase settings, so data stays in this browser.</p>
+                <details className="mt-2 rounded-lg bg-slate-50 p-3 text-slate-700 ring-1 ring-slate-200">
+                  <summary className="cursor-pointer font-medium">How to turn on sign-in and shared data</summary>
+                  <ol className="mt-2 list-decimal space-y-1 pl-5">
+                    <li>In your hosting dashboard (Vercel → Project → Settings → Environment Variables) add <code className="rounded bg-white px-1">VITE_SUPABASE_URL</code> and <code className="rounded bg-white px-1">VITE_SUPABASE_PUBLISHABLE_KEY</code> for <strong>Production</strong>.</li>
+                    <li>Redeploy (Deployments → ⋯ → Redeploy). Settings only take effect after a new build.</li>
+                    <li>Reload this page — it should show a sign-in screen.</li>
+                  </ol>
+                  <p className="mt-2 text-xs text-slate-500">Never use the Supabase secret key here.</p>
+                </details>
+              </div>
+            </div>
+          )}
+        </Card>
         <Card title="Business">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Business name">{(id) => <Input id={id} value={s.businessName} onChange={(e) => updateSettings({ businessName: e.target.value })} />}</Field>

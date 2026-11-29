@@ -343,6 +343,8 @@ test('switching limit basis to total purchases changes statuses', async ({ page 
 })
 
 test('data persists across reload', async ({ page }) => {
+  await go(page, '/settings')
+  await expect(page.getByTestId('connection-status')).toContainText('Browser only — no sign-in')
   await go(page, '/customers')
   await page.getByRole('button', { name: '+ New customer' }).first().click()
   const dlg = page.getByRole('dialog', { name: 'New customer' })

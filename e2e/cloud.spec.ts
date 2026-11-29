@@ -46,6 +46,8 @@ test('owner signs in, loads demo data, creates records — all saved to the clou
 
   // load demo data → written to the database
   await page.goto('/#/settings')
+  await expect(page.getByTestId('connection-status')).toContainText('Cloud — shared database with sign-in')
+  await expect(page.getByTestId('connection-status')).toContainText('fake-supabase.test')
   await page.getByRole('button', { name: 'Load demo data' }).click()
   await saved(page)
   expect(fake.tables.customers).toHaveLength(10)

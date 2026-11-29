@@ -13,3 +13,12 @@ export const cloudEnabled = Boolean(url && key)
 export const supabase: SupabaseClient | null = cloudEnabled
   ? createClient(url!, key!, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'textile-ledger-auth' } })
   : null
+
+/** Host of the configured Supabase project (for display only). */
+export const supabaseHost = (() => {
+  try {
+    return url ? new URL(url).host : ''
+  } catch {
+    return ''
+  }
+})()
