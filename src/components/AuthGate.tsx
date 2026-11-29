@@ -8,6 +8,30 @@ import { Button, Field, Input } from './ui'
 type Mode = 'signin' | 'signup' | 'reset'
 
 /**
+ * Email links (confirm sign-up, reset password) come back as
+ *   https://site/#access_token=…  or  https://site/#error=…&error_description=…
+ * (or ?code=… / ?error=…). Read any error once, then tidy the address so the
+ * hash router doesn't treat the tokens as a page.
+ */
+function readAuthRedirect(): { error: string; isAuthReturn: boolean } {
+  const hash = new URLSearchParams(location.hash.replace(/^#\/?/, ''))
+  const query = new URLSearchParams(location.search)
+  const desc = hash.get('error_description') || query.get('error_description')
+  const isAuthReturn = hash.has('access_token') || hash.has('error') || query.has('code') || query.has('error')
+  let error = ''
+  if (desc) {
+    error = /expired|invalid/i.test(desc)
+      ? 'That email link has expired or was already used. If you already confirmed your email, just sign in below — otherwise request a new link.'
+      : desc.replace(/\+/g, ' ')
+  }
+  return { error, isAuthReturn }
+}
+const authRedirect = readAuthRedirect()
+function tidyAuthUrl() {
+  if (authRedirect.isAuthReturn) history.replaceState(null, '', location.pathname + '#/')
+}
+
+/**
  * In cloud mode, requires a signed-in team member before rendering the app.
  * In local mode (no Supabase keys configured) it renders the app straight away.
  */
@@ -25,10 +49,14 @@ function CloudGate({ children }: { children: (cloud: CloudSession) => ReactNode 
   const [recovering, setRecovering] = useState(false)
 
   useEffect(() => {
-    sb.auth.getSession().then(({ data }) => setSession(data.session))
+    sb.auth.getSession().then(({ data }) => {
+      setSession(data.session)
+      tidyAuthUrl()
+    })
     const { data } = sb.auth.onAuthStateChange((event, s) => {
       if (event === 'PASSWORD_RECOVERY') setRecovering(true)
       setSession(s)
+      if (s) tidyAuthUrl()
     })
     return () => data.subscription.unsubscribe()
   }, [sb])
@@ -112,7 +140,7 @@ function AuthScreen() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(authRedirect.error)
   const [info, setInfo] = useState('')
 
   const submit = async (e: React.FormEvent) => {
@@ -123,7 +151,8 @@ function AuthScreen() {
     if (mode !== 'reset' && password.length < 6) return setError('Password must be at least 6 characters')
     setBusy(true)
     try {
-      const redirectTo = location.origin + location.pathname
+      // always come back to the app's main page (never a long preview/deployment URL)
+      const redirectTo = location.origin + location.pathname.replace(/index\.html$/, '')
       if (mode === 'signin') {
         const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password })
         if (error) throw error

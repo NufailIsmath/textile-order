@@ -46,7 +46,7 @@ npm run e2e        # end-to-end tests (Playwright) for browser-only and cloud mo
    insert into public.members (email, role) values ('you@yourbusiness.com', 'owner')
    on conflict (email) do update set role = 'owner';
    ```
-4. **Allow sign-in links back to your site**: *Authentication* → *URL Configuration* → set **Site URL** to your hosted address (e.g. `https://textile-order.pages.dev`), and add `http://localhost:5173` under *Redirect URLs* for local testing.
+4. **Allow sign-in links back to your site**: *Authentication* → *URL Configuration* → set **Site URL** to your public address (e.g. `https://textile-order.vercel.app`) and add `https://textile-order.vercel.app/**` under *Redirect URLs* (plus `http://localhost:5173/**` for local testing). Use the public production domain, never a long deployment/preview address such as `textile-order-abc123-you.vercel.app`, because those sit behind Vercel's login and confirmation links would fail.
 5. **Get your keys**: *Project Settings* → *API Keys* → copy the **Project URL** and the **publishable** key (`sb_publishable_…`; older projects call it the *anon public* key). Never use the **secret** key in the app.
 6. **Give the keys to the app**:
    - Locally: copy `.env.example` to `.env.local` and fill both values, then run `npm run dev`.

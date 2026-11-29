@@ -168,3 +168,15 @@ test('owner can upload data saved in this browser before switching to the cloud'
   expect(fake.tables.customers.map((c) => c.name)).toEqual(['Old Local Customer'])
   expect(fake.tables.settings[0]).toMatchObject({ data: { businessName: 'My Shop' } })
 })
+
+test('expired or used email link shows a helpful message and a clean address', async ({ page }) => {
+  await page.goto('/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired')
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('expired or was already used')
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/')
+  // and they can still sign in normally
+  await page.getByLabel('Email').fill(OWNER.email)
+  await page.getByLabel('Password').fill(OWNER.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+})
