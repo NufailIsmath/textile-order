@@ -4,6 +4,7 @@ import { CustomerForm, OrderForm, PaymentForm } from '../components/forms'
 import { Button, Card, ConfirmButton, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Tabs, Td, Th, UsageMeter, cx, useToast, CardList } from '../components/ui'
 import { allocatedTotal, ledger, unallocated } from '../lib/calc'
 import { formatDate } from '../lib/dates'
+import { memberName } from '../lib/scope'
 import { useMoney, useStore } from '../lib/store'
 import type { Order, Payment } from '../lib/types'
 
@@ -11,7 +12,7 @@ type Tab = 'orders' | 'payments' | 'statement'
 
 export default function CustomerDetail() {
   const { id = '' } = useParams()
-  const { summaryFor, data, deleteCustomer, deleteOrder, deletePayment } = useStore()
+  const { summaryFor, data, deleteCustomer, deleteOrder, deletePayment, mode, members, me, upsertCustomer } = useStore()
   const money = useMoney()
   const toast = useToast()
   const nav = useNavigate()
@@ -77,6 +78,28 @@ export default function CustomerDetail() {
           <dl className="space-y-3 text-sm">
             <div className="flex justify-between"><dt className="text-slate-500">Maximum purchase limit</dt><dd className="tabular font-semibold">{money(c.creditLimit)}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-500">Grace period</dt><dd className="font-semibold">{c.gracePeriodDays} days</dd></div>
+            {mode === 'cloud' && (
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-500">Managed by</dt>
+                <dd>
+                  <select
+                    aria-label="Managed by"
+                    data-testid="managed-by-select"
+                    value={c.managedBy ?? ''}
+                    onChange={(e) => {
+                      upsertCustomer({ ...c, managedBy: e.target.value })
+                      toast(e.target.value ? `${c.name} is now managed by ${memberName(e.target.value, me)}` : `${c.name} is now unassigned`)
+                    }}
+                    className="max-w-[12rem] rounded-md border-0 bg-slate-50 py-1 pr-7 pl-2 text-sm font-semibold text-slate-900 ring-1 ring-slate-200"
+                  >
+                    <option value="">Unassigned</option>
+                    {[...new Set([...members.map((m) => m.email.toLowerCase()), ...(c.managedBy ? [c.managedBy] : [])])].map((e) => (
+                      <option key={e} value={e}>{memberName(e, me) === 'Me' ? `Me (${e})` : e}</option>
+                    ))}
+                  </select>
+                </dd>
+              </div>
+            )}
             <div className="flex justify-between"><dt className="text-slate-500">{basisLabel}</dt><dd className={cx('tabular font-semibold', red && 'text-red-700')}>{money(s.limitValue)}</dd></div>
             <div className="pt-1"><UsageMeter pct={s.usagePct} status={s.limitStatus} /></div>
             <div className="flex justify-between border-t border-slate-100 pt-3">

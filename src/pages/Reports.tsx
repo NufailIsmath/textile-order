@@ -3,13 +3,14 @@ import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, OrderS
 import { agingFor, AGING_LABELS, round2, type AgingBucket, compareUsageDesc } from '../lib/calc'
 import { downloadCSV } from '../lib/csv'
 import { addDays, formatDate } from '../lib/dates'
+import { memberName } from '../lib/scope'
 import { useMoney, useStore } from '../lib/store'
 
 type R = 'limits' | 'aging' | 'overdue' | 'collections'
 const BUCKETS: AgingBucket[] = ['current', 'd1_30', 'd31_60', 'd61_90', 'd90p']
 
 export default function Reports() {
-  const { summaries, data, asOf } = useStore()
+  const { summaries, data, asOf, scopedData, scope, me } = useStore()
   const money = useMoney()
   const [r, setR] = useState<R>('limits')
   const [onlyFlagged, setOnlyFlagged] = useState(false)
@@ -26,7 +27,7 @@ export default function Reports() {
   const limitRows = summaries.filter((s) => !onlyFlagged || s.limitStatus !== 'ok').sort((a, b) => compareUsageDesc(a.usagePct, b.usagePct))
   const agingRows = summaries.map((s) => ({ s, a: agingFor(s) })).filter(({ a }) => Object.values(a).some((v) => v > 0))
   const overdueRows = summaries.flatMap((s) => s.orders.filter((o) => o.status === 'Overdue').map((o) => ({ o, s }))).sort((a, b) => a.o.daysToDue - b.o.daysToDue)
-  const collections = data.payments.filter((p) => p.date >= from && p.date <= to).sort((a, b) => a.date.localeCompare(b.date))
+  const collections = scopedData.payments.filter((p) => p.date >= from && p.date <= to).sort((a, b) => a.date.localeCompare(b.date))
   const cname = (id: string) => data.customers.find((c) => c.id === id)?.name ?? '—'
   const sum = (xs: number[]) => round2(xs.reduce((a, b) => a + b, 0))
   const statusText = { ok: 'Within limit', warning: 'Near limit', exceeded: 'LIMIT EXCEEDED' }
@@ -66,7 +67,7 @@ export default function Reports() {
         title={
           <span>
             {titles[r]}
-            <span className="ml-2 font-normal text-slate-500">· {data.settings.businessName} · {r === 'collections' ? `${formatDate(from)} – ${formatDate(to)}` : `as of ${formatDate(asOf)}`}</span>
+            <span className="ml-2 font-normal text-slate-500">· {data.settings.businessName}{scope !== 'all' && ` · ${scope === 'mine' ? 'My customers' : scope === 'unassigned' ? 'Unassigned customers' : `${memberName(scope.slice(7), me)}'s customers`}`} · {r === 'collections' ? `${formatDate(from)} – ${formatDate(to)}` : `as of ${formatDate(asOf)}`}</span>
           </span>
         }
         actions={

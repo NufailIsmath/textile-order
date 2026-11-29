@@ -7,7 +7,7 @@ import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
 
 export default function Dashboard() {
-  const { summaries, data, asOf } = useStore()
+  const { summaries, data, asOf, scopedData, scope, setScope } = useStore()
   const money = useMoney()
   const nav = useNavigate()
   const [orderOpen, setOrderOpen] = useState(false)
@@ -18,7 +18,7 @@ export default function Dashboard() {
   const exceeded = summaries.filter((s) => s.limitStatus === 'exceeded')
   const warning = summaries.filter((s) => s.limitStatus === 'warning')
   const monthStart = asOf.slice(0, 8) + '01'
-  const collectedThisMonth = round2(data.payments.filter((p) => p.date >= monthStart && p.date <= asOf).reduce((s, p) => s + p.amount, 0))
+  const collectedThisMonth = round2(scopedData.payments.filter((p) => p.date >= monthStart && p.date <= asOf).reduce((s, p) => s + p.amount, 0))
 
   const aging = summaries.reduce<Record<AgingBucket, number>>(
     (acc, s) => {
@@ -47,6 +47,20 @@ export default function Dashboard() {
       </>
     )
 
+  if (summaries.length === 0 && scope !== 'all')
+    return (
+      <>
+        <PageHeader title="Dashboard" />
+        <Card>
+          <EmptyState
+            title={scope === 'mine' ? 'No customers are assigned to you yet' : 'No customers in this view'}
+            body="New customers you create are assigned to you automatically. You can also take over existing customers from the Customers page."
+            action={<Button onClick={() => setScope('all')}>Show all customers</Button>}
+          />
+        </Card>
+      </>
+    )
+
   return (
     <>
       <PageHeader
@@ -64,7 +78,7 @@ export default function Dashboard() {
         <StatCard label="Total outstanding" value={money(outstanding)} hint={`Across ${summaries.length} customers`} />
         <StatCard label="Grace period exceeded" value={money(overdue)} tone={overdue > 0 ? 'red' : 'green'} hint={`${summaries.reduce((s, x) => s + x.overdueOrders, 0)} orders past due date`} />
         <StatCard label="Over limit" value={exceeded.length} tone={exceeded.length ? 'red' : 'green'} hint={`${warning.length} near limit (≥ ${data.settings.warningThreshold}%)`} />
-        <StatCard label="Collected this month" value={money(collectedThisMonth)} tone="green" hint={`${data.payments.filter((p) => p.date >= monthStart && p.date <= asOf).length} payments`} />
+        <StatCard label="Collected this month" value={money(collectedThisMonth)} tone="green" hint={`${scopedData.payments.filter((p) => p.date >= monthStart && p.date <= asOf).length} payments`} />
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">

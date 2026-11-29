@@ -37,6 +37,19 @@ npm test           # unit tests (Vitest)
 npm run e2e        # end-to-end tests (Playwright) for browser-only and cloud mode (simulated Supabase) + screenshots in screenshots/
 ```
 
+## Customers per owner (cloud mode)
+
+Each customer is **managed by** one team member:
+- A new customer is assigned to whoever creates it.
+- You can reassign a customer from its page (*Managed by*) or from the customer form.
+- After signing in, everyone starts on **My customers**. The dashboard, orders, payments, reports and alert counts then cover only their customers and the orders and payments for them.
+- The **View** switcher (in the sidebar, or under the top bar on phones) changes to **All customers**, a specific team member's customers, or **Unassigned**.
+- Search (Ctrl+K) always searches every customer.
+
+This is a view filter, not a permission: every team member can still open any customer.
+
+**Projects set up before this feature:** run [`supabase/migrations-2026-11-managed-by.sql`](supabase/migrations-2026-11-managed-by.sql) once in the SQL Editor. Then use **Customers → Assign all to me** for existing customers, or reassign them one by one.
+
 ## Cloud setup (shared data and logins), about 10 minutes
 
 1. **Create a free Supabase project** at <https://supabase.com> → *New project*. Pick a region close to you (e.g. Mumbai or Singapore for Sri Lanka) and save the database password somewhere safe.

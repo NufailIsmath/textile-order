@@ -37,8 +37,12 @@ create table if not exists public.customers (
   grace_period_days integer not null default 30 check (grace_period_days >= 0),
   notes             text not null default '',
   created_at        date not null default current_date,
+  managed_by        text,             -- email of the team member who manages this customer
   updated_at        timestamptz not null default now()
 );
+-- for projects created before "managed by" existed
+alter table public.customers add column if not exists managed_by text;
+create index if not exists customers_managed_by_idx on public.customers(lower(managed_by));
 
 create table if not exists public.orders (
   id          uuid primary key,

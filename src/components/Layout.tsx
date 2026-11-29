@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../lib/store'
 import CommandPalette, { type PaletteAction } from './CommandPalette'
+import ScopeSwitch from './ScopeSwitch'
 import { OrderForm, PaymentForm } from './forms'
 import { Icons } from './icons'
 import { ToastProvider, cx } from './ui'
@@ -190,6 +191,7 @@ export default function Layout() {
           {Icons.plus('h-4 w-4')}
           {!compact && 'New order'}
         </button>
+        {!compact && <ScopeSwitch variant="dark" />}
       </div>
       <nav className={cx('mt-4 flex-1 overflow-y-auto', compact ? 'px-2' : 'px-3')} aria-label="Main">
         {groups.map((g) => (
@@ -244,6 +246,12 @@ export default function Layout() {
               </NavLink>
             )}
           </header>
+
+          {mode === 'cloud' && (
+            <div className="no-print sticky top-[57px] z-20 border-b border-slate-200 bg-white/95 px-3 py-2 backdrop-blur lg:hidden">
+              <ScopeSwitch variant="light" />
+            </div>
+          )}
 
           {/* mobile drawer */}
           {drawer && (

@@ -8,7 +8,7 @@ import { useMoney, useStore } from '../lib/store'
 import { PAYMENT_METHODS, type Payment } from '../lib/types'
 
 export default function Payments() {
-  const { data, deletePayment } = useStore()
+  const { data, scopedData, deletePayment } = useStore()
   const money = useMoney()
   const toast = useToast()
   const [customer, setCustomer] = useState('')
@@ -19,7 +19,7 @@ export default function Payments() {
   const cname = (id: string) => data.customers.find((c) => c.id === id)?.name ?? '—'
   const ono = (id: string) => data.orders.find((o) => o.id === id)?.orderNo ?? 'deleted'
 
-  const rows = data.payments
+  const rows = scopedData.payments
     .filter((p) => (!customer || p.customerId === customer) && (!method || p.method === method) && (!from || p.date >= from) && (!to || p.date <= to))
     .sort((a, b) => b.date.localeCompare(a.date))
   const total = round2(rows.reduce((s, p) => s + p.amount, 0))
@@ -31,7 +31,7 @@ export default function Payments() {
         <div className="flex flex-wrap items-end gap-3 border-b border-slate-100 p-4">
           <Select aria-label="Customer filter" value={customer} onChange={(e) => setCustomer(e.target.value)} className="!w-auto">
             <option value="">All customers</option>
-            {[...data.customers].sort((a, b) => a.name.localeCompare(b.name)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {[...scopedData.customers].sort((a, b) => a.name.localeCompare(b.name)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
           <Select aria-label="Method filter" value={method} onChange={(e) => setMethod(e.target.value)} className="!w-auto">
             <option value="">All methods</option>
@@ -42,7 +42,7 @@ export default function Payments() {
           <span className="ml-auto text-sm text-slate-500">{rows.length} payments · <strong className="tabular text-emerald-700">{money(total)}</strong></span>
         </div>
         {rows.length === 0 ? (
-          <EmptyState title="No payments found" body={data.payments.length ? 'Try clearing the filters above.' : 'Record the first payment you receive from a customer.'} action={!data.payments.length && data.customers.length > 0 && <Button onClick={() => setModal({})}>Record payment</Button>} />
+          <EmptyState title="No payments found" body={scopedData.payments.length ? 'Try clearing the filters above.' : 'Record the first payment you receive from a customer.'} action={!data.payments.length && data.customers.length > 0 && <Button onClick={() => setModal({})}>Record payment</Button>} />
         ) : (
           <>
           <CardList>

@@ -13,6 +13,8 @@ export interface Customer {
   gracePeriodDays: number
   notes: string
   createdAt: ISODate
+  /** Email of the team member who manages this customer ('' = unassigned). Cloud mode only. */
+  managedBy?: string
 }
 
 export interface OrderItem {

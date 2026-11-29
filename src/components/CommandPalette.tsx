@@ -25,7 +25,7 @@ interface Item {
 
 /** Ctrl/⌘+K search: jump to any page, customer or order, or start a common action. */
 export default function CommandPalette({ open, onClose, actions }: { open: boolean; onClose: () => void; actions: PaletteAction[] }) {
-  const { summaries } = useStore()
+  const { allSummaries: summaries } = useStore()
   const money = useMoney()
   const nav = useNavigate()
   const [q, setQ] = useState('')

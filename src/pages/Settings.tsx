@@ -148,7 +148,7 @@ export default function SettingsPage() {
 }
 
 function TeamCard() {
-  const { remote, cloud } = useStore()
+  const { remote, cloud, reloadMembers } = useStore()
   const isOwner = cloud?.role === 'owner'
   const [members, setMembers] = useState<Member[] | null>(null)
   const [email, setEmail] = useState('')
@@ -171,6 +171,7 @@ function TeamCard() {
     try {
       await fn()
       await refresh()
+      reloadMembers()
     } catch (e) {
       setError((e as Error).message)
     } finally {

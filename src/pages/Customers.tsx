@@ -1,16 +1,23 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { CustomerForm } from '../components/forms'
-import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, PageHeader, Select, StatusIcon, Table, Td, Th, UsageMeter, cx } from '../components/ui'
+import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, PageHeader, Select, StatusIcon, Table, Td, Th, UsageMeter, cx, ConfirmButton } from '../components/ui'
 import { formatDate } from '../lib/dates'
 import { compareUsageDesc } from '../lib/calc'
+import { memberName } from '../lib/scope'
 import { useMoney, useStore } from '../lib/store'
 
 type Filter = 'all' | 'exceeded' | 'warning' | 'overdue'
 type Sort = 'name' | 'usage' | 'outstanding' | 'overdue'
 
 export default function Customers() {
-  const { summaries, data } = useStore()
+  const { summaries, data, mode, scope, setScope, me, allSummaries, upsertCustomer } = useStore()
+  const isCloud = mode === 'cloud'
+  const unassigned = isCloud ? allSummaries.filter((x) => !x.customer.managedBy) : []
+  const managerChip = (email?: string) =>
+    isCloud && scope !== 'mine' ? (
+      <span data-testid="managed-by" className={cx('ml-1 inline-flex rounded px-1.5 py-px text-[10px] font-semibold', email ? (email === me ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600') : 'bg-amber-50 text-amber-700')}>{memberName(email, me)}</span>
+    ) : null
   const money = useMoney()
   const nav = useNavigate()
   const [q, setQ] = useState('')
@@ -56,11 +63,20 @@ export default function Customers() {
   return (
     <>
       <PageHeader title="Customers" subtitle={`${summaries.length} customers · limit compared against ${data.settings.limitBasis === 'outstanding' ? 'outstanding balance' : 'total purchases'}`} actions={<Button onClick={() => setOpen(true)}>+ New customer</Button>} />
+      {isCloud && unassigned.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200" data-testid="unassigned-banner">
+          <p><strong>{unassigned.length} customer{unassigned.length === 1 ? ' is' : 's are'} not assigned to anyone.</strong> They only appear under “All customers”.</p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setScope('unassigned')}>Review</Button>
+            <ConfirmButton size="sm" message={`Assign all ${unassigned.length} unassigned customers to you?`} onConfirm={() => unassigned.forEach((x) => upsertCustomer({ ...x.customer, managedBy: me }))}>Assign all to me</ConfirmButton>
+          </div>
+        </div>
+      )}
       <Card bodyClass="">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4">
           <Input type="search" placeholder="Search name, contact, phone…" value={q} onChange={(e) => setQ(e.target.value)} className="!w-full sm:!w-72" aria-label="Search customers" />
           <Select value={filter} onChange={(e) => setFilter(e.target.value as Filter)} className="min-w-0 flex-1 sm:!w-auto sm:flex-none" aria-label="Filter">
-            <option value="all">All customers</option>
+            <option value="all">Any status</option>
             <option value="exceeded">Limit exceeded</option>
             <option value="warning">Near limit</option>
             <option value="overdue">Grace period exceeded</option>
@@ -89,7 +105,7 @@ export default function Customers() {
           ))}
         </div>
         {rows.length === 0 ? (
-          <EmptyState title={summaries.length ? 'No customers match' : 'No customers yet'} body={summaries.length ? 'Try a different search or filter.' : 'Create a customer to start tracking orders and payments.'} action={!summaries.length && <Button onClick={() => setOpen(true)}>+ New customer</Button>} />
+          <EmptyState title={summaries.length ? 'No customers match' : scope !== 'all' && allSummaries.length ? 'No customers in this view' : 'No customers yet'} body={summaries.length ? 'Try a different search or filter.' : 'Create a customer to start tracking orders and payments.'} action={!summaries.length && (scope !== 'all' && allSummaries.length ? <div className="flex gap-2"><Button variant="secondary" onClick={() => setScope('all')}>Show all customers</Button><Button onClick={() => setOpen(true)}>+ New customer</Button></div> : <Button onClick={() => setOpen(true)}>+ New customer</Button>)} />
         ) : (
           <>
           {/* Phone: one card per customer, most important numbers first */}
@@ -113,7 +129,7 @@ export default function Customers() {
                         {red && <StatusIcon status="exceeded" className="h-4 w-4" />}
                         {s.customer.name}
                       </p>
-                      <p className="truncate text-xs text-slate-500">{s.customer.contactPerson || s.customer.phone || 'No contact'} · {s.customer.gracePeriodDays}d grace</p>
+                      <p className="truncate text-xs text-slate-500">{s.customer.contactPerson || s.customer.phone || 'No contact'} · {s.customer.gracePeriodDays}d grace{managerChip(s.customer.managedBy)}</p>
                     </div>
                     <div className="shrink-0 text-right">
                       <p className={cx('tabular font-semibold', red ? 'text-red-700' : s.outstanding < 0 ? 'text-emerald-700' : 'text-slate-900')}>{money(s.outstanding)}</p>
@@ -147,7 +163,7 @@ export default function Customers() {
                   <tr key={s.customer.id} data-testid="customer-row" data-limit-status={s.limitStatus} tabIndex={0} onClick={() => open_(s.customer.id)} onKeyDown={onKey(s.customer.id)} className={cx('row-link cursor-pointer transition-colors', red ? 'row-exceeded bg-red-50 hover:bg-red-100/70' : s.limitStatus === 'warning' ? 'row-warning hover:bg-slate-50' : 'hover:bg-slate-50')}>
                     <Td>
                       <div className={cx('flex items-center gap-1.5 font-medium', red ? 'text-red-700' : 'text-slate-900')}>{red && <StatusIcon status="exceeded" className="h-4 w-4" />}{s.customer.name}</div>
-                      <div className={cx('text-xs', red ? 'font-medium text-red-700' : 'text-slate-500')}>{red && s.availableCredit < 0 ? `Over limit by ${money(-s.availableCredit)}` : s.customer.contactPerson || s.customer.phone}</div>
+                      <div className={cx('text-xs', red ? 'font-medium text-red-700' : 'text-slate-500')}>{red && s.availableCredit < 0 ? `Over limit by ${money(-s.availableCredit)}` : s.customer.contactPerson || s.customer.phone}{managerChip(s.customer.managedBy)}</div>
                     </Td>
                     <Td right><div>{money(s.customer.creditLimit)}</div><div className="text-xs text-slate-500">{s.customer.gracePeriodDays}-day grace</div></Td>
                     <Td right>{money(s.totalPurchases)}</Td>

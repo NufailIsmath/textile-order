@@ -2,14 +2,31 @@ import { useMemo, useState } from 'react'
 import { autoAllocate, lineTotal, orderTotal, projectedUsage, round2 } from '../lib/calc'
 import { addDays, formatDate, today } from '../lib/dates'
 import { uid } from '../lib/id'
+import { memberName } from '../lib/scope'
 import { useMoney, useStore } from '../lib/store'
 import { PAYMENT_METHODS, type Customer, type Order, type OrderItem, type Payment, type PaymentMethod } from '../lib/types'
 import { Button, Field, Input, LimitBadge, Modal, Select, StatusIcon, Textarea, cx, useToast } from './ui'
 
+/** Customer <option>s; in cloud mode the signed-in member's customers are listed first. */
+function CustomerOptions() {
+  const { data, mode, me } = useStore()
+  const sorted = [...data.customers].sort((a, b) => a.name.localeCompare(b.name))
+  if (data.customers.length === 0) return <option value="">No customers yet</option>
+  if (mode !== 'cloud') return <>{sorted.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</>
+  const mine = sorted.filter((c) => c.managedBy === me)
+  const others = sorted.filter((c) => c.managedBy !== me)
+  return (
+    <>
+      {mine.length > 0 && <optgroup label="My customers">{mine.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
+      {others.length > 0 && <optgroup label="Other customers">{others.map((c) => <option key={c.id} value={c.id}>{c.name}{c.managedBy ? ` · ${memberName(c.managedBy)}` : ''}</option>)}</optgroup>}
+    </>
+  )
+}
+
 /* ---------------------------------- Customer --------------------------------- */
 
 export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: Customer; onSaved?: (c: Customer) => void }) {
-  const { upsertCustomer, data } = useStore()
+  const { upsertCustomer, data, mode, me, members } = useStore()
   const money = useMoney()
   const toast = useToast()
   const [c, setC] = useState<Customer>(
@@ -25,6 +42,7 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
         gracePeriodDays: 30,
         notes: '',
         createdAt: today(),
+        ...(mode === 'cloud' ? { managedBy: me } : {}),
       },
   )
   const [touched, setTouched] = useState(false)
@@ -75,6 +93,18 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
             </Field>
           </div>
         </div>
+        {mode === 'cloud' && (
+          <Field label="Managed by" className="sm:col-span-2" hint="Their dashboard and “My customers” view will include this customer">
+            {(id) => (
+              <Select id={id} value={c.managedBy ?? ''} onChange={(e) => set('managedBy', e.target.value)}>
+                <option value="">Unassigned</option>
+                {[...new Set([...members.map((m) => m.email.toLowerCase()), ...(me ? [me] : []), ...(c.managedBy ? [c.managedBy] : [])])].map((e) => (
+                  <option key={e} value={e}>{e === me ? `Me (${e})` : `${memberName(e)} (${e})`}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        )}
         <Field label="Notes" className="sm:col-span-2">{(id) => <Textarea id={id} value={c.notes} onChange={(e) => set('notes', e.target.value)} />}</Field>
         <button type="submit" hidden />
       </form>
@@ -87,10 +117,10 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
 const emptyItem = (): OrderItem => ({ id: uid(), product: '', quantity: 1, unit: 'm', rate: 0 })
 
 export function OrderForm({ open, onClose, initial, customerId }: { open: boolean; onClose: () => void; initial?: Order; customerId?: string }) {
-  const { data, upsertOrder, summaryFor } = useStore()
+  const { data, upsertOrder, summaryFor, me } = useStore()
   const money = useMoney()
   const toast = useToast()
-  const firstCustomer = customerId ?? data.customers[0]?.id ?? ''
+  const firstCustomer = customerId ?? (data.customers.find((c) => c.managedBy === me) ?? [...data.customers].sort((a, b) => a.name.localeCompare(b.name))[0])?.id ?? ''
   const [o, setO] = useState<Order>(() => {
     if (initial) return structuredClone(initial)
     const cust = data.customers.find((c) => c.id === firstCustomer)
@@ -162,8 +192,7 @@ export function OrderForm({ open, onClose, initial, customerId }: { open: boolea
           <Field label="Customer" className="sm:col-span-2" error={touched ? errors.customer : ''}>
             {(id) => (
               <Select id={id} value={o.customerId} onChange={(e) => set('customerId', e.target.value)} disabled={!!initial}>
-                {data.customers.length === 0 && <option value="">No customers yet</option>}
-                {data.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                <CustomerOptions />
               </Select>
             )}
           </Field>
@@ -251,13 +280,13 @@ export function OrderForm({ open, onClose, initial, customerId }: { open: boolea
 /* ---------------------------------- Payment ---------------------------------- */
 
 export function PaymentForm({ open, onClose, initial, customerId, orderId }: { open: boolean; onClose: () => void; initial?: Payment; customerId?: string; orderId?: string }) {
-  const { data, upsertPayment, summaryFor, asOf } = useStore()
+  const { data, upsertPayment, summaryFor, asOf, me } = useStore()
   const money = useMoney()
   const toast = useToast()
   const [p, setP] = useState<Payment>(() =>
     initial
       ? structuredClone(initial)
-      : { id: uid(), customerId: customerId ?? data.customers[0]?.id ?? '', date: today(), amount: NaN, method: 'Cash', reference: '', notes: '', allocations: [] },
+      : { id: uid(), customerId: customerId ?? (data.customers.find((c) => c.managedBy === me) ?? [...data.customers].sort((a, b) => a.name.localeCompare(b.name))[0])?.id ?? '', date: today(), amount: NaN, method: 'Cash', reference: '', notes: '', allocations: [] },
   )
   const [touched, setTouched] = useState(false)
   const summary = summaryFor(p.customerId)
@@ -338,8 +367,7 @@ export function PaymentForm({ open, onClose, initial, customerId, orderId }: { o
           <Field label="Customer" error={touched ? errors.customer : ''}>
             {(id) => (
               <Select id={id} value={p.customerId} disabled={!!initial} onChange={(e) => setP((prev) => ({ ...prev, customerId: e.target.value, allocations: [] }))}>
-                {data.customers.length === 0 && <option value="">No customers yet</option>}
-                {data.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                <CustomerOptions />
               </Select>
             )}
           </Field>

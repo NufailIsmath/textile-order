@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { summarizeCustomer, type CustomerSummary } from './calc'
 import { today } from './dates'
-import type { Remote, Role } from './remote'
+import type { Member, Remote, Role } from './remote'
+import { inScope, type Scope } from './scope'
 import { buildSeed, DEFAULT_SETTINGS } from './seed'
 import { PAYMENT_METHODS, type Customer, type Data, type Order, type Payment, type Settings } from './types'
 
@@ -31,6 +32,7 @@ export function normalizeData(input: unknown): Data {
       gracePeriodDays: Math.max(0, Math.round(num(c.gracePeriodDays, 30))),
       notes: str(c.notes),
       createdAt: isDate(c.createdAt) ? c.createdAt : today(),
+      managedBy: str(c.managedBy).toLowerCase(),
     }))
   const custIds = new Set(customers.map((c) => c.id))
   const orders: Order[] = d.orders
@@ -109,6 +111,19 @@ interface Store {
   storageWarning: string
   reload: () => void
   asOf: string
+  /** Signed-in email ('' in browser-only mode). */
+  me: string
+  /** Current customer view: mine / all / a team member / unassigned (always 'all' in browser-only mode). */
+  scope: Scope
+  setScope: (s: Scope) => void
+  /** Team members (cloud mode). */
+  members: Member[]
+  reloadMembers: () => void
+  /** Data limited to the customers in the current scope (and their orders and payments). */
+  scopedData: Data
+  /** Every customer, regardless of scope (search, lookups). */
+  allSummaries: CustomerSummary[]
+  /** Customers in the current scope. */
   summaries: CustomerSummary[]
   summaryFor: (customerId: string) => CustomerSummary | undefined
   upsertCustomer: (c: Customer) => void
@@ -131,6 +146,17 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   const copy = [...list]
   copy[i] = item
   return copy
+}
+
+const SCOPE_KEY = 'vfashion:scope'
+function readScope(me: string): Scope {
+  try {
+    const v = localStorage.getItem(`${SCOPE_KEY}:${me}`)
+    if (v === 'mine' || v === 'all' || v === 'unassigned' || v?.startsWith('member:')) return v as Scope
+  } catch {
+    /* ignore */
+  }
+  return 'mine'
 }
 
 const EMPTY: Data = { customers: [], orders: [], payments: [], settings: { ...DEFAULT_SETTINGS } }
@@ -208,7 +234,11 @@ export function StoreProvider({ children, cloud }: { children: ReactNode; cloud?
     setSaving((n) => n + 1)
     p.then(() => setStorageWarning((w) => (w.startsWith('Could not save') ? '' : w)))
       .catch((e: Error) => {
-        setStorageWarning(`Could not save your last change (${e.message}). The latest data from the cloud has been reloaded — please try again.`)
+        setStorageWarning(
+          /managed_by/.test(e.message)
+            ? 'The database needs a small update for "Managed by". The owner should run supabase/migrations-2026-11-managed-by.sql in Supabase → SQL Editor, then try again.'
+            : `Could not save your last change (${e.message}). The latest data from the cloud has been reloaded — please try again.`,
+        )
         reloadQueued.current = true
       })
       .finally(() => {
@@ -273,11 +303,45 @@ export function StoreProvider({ children, cloud }: { children: ReactNode; cloud?
     }
   }, [])
 
-  const summaries = useMemo(
+  /* ------------------------------ scope / team ------------------------------ */
+  const me = cloud?.email.toLowerCase() ?? ''
+  const [scopeState, setScopeState] = useState<Scope>(() => readScope(me))
+  const scope: Scope = remote ? scopeState : 'all'
+  const setScope = (sc: Scope) => {
+    setScopeState(sc)
+    try {
+      localStorage.setItem(`${SCOPE_KEY}:${me}`, sc)
+    } catch {
+      /* ignore */
+    }
+  }
+  const [members, setMembers] = useState<Member[]>([])
+  const reloadMembers = useCallback(() => {
+    remote
+      ?.listMembers()
+      .then(setMembers)
+      .catch(() => {
+        /* team list is optional for viewing */
+      })
+  }, [remote])
+  useEffect(() => reloadMembers(), [reloadMembers])
+
+  const allSummaries = useMemo(
     () => data.customers.map((c) => summarizeCustomer(c, data, data.settings, asOf)).sort((a, b) => a.customer.name.localeCompare(b.customer.name)),
     [data, asOf],
   )
-  const summaryFor = useCallback((id: string) => summaries.find((s) => s.customer.id === id), [summaries])
+  const summaries = useMemo(() => (scope === 'all' ? allSummaries : allSummaries.filter((x) => inScope(x.customer, scope, me))), [allSummaries, scope, me])
+  const scopedData = useMemo<Data>(() => {
+    if (scope === 'all') return data
+    const ids = new Set(summaries.map((x) => x.customer.id))
+    return {
+      ...data,
+      customers: data.customers.filter((c) => ids.has(c.id)),
+      orders: data.orders.filter((o) => ids.has(o.customerId)),
+      payments: data.payments.filter((p) => ids.has(p.customerId)),
+    }
+  }, [data, summaries, scope])
+  const summaryFor = useCallback((id: string) => allSummaries.find((s) => s.customer.id === id), [allSummaries])
 
   const replace = (d: Data) => commit(() => d, (r) => r.replaceAll(d))
 
@@ -291,9 +355,20 @@ export function StoreProvider({ children, cloud }: { children: ReactNode; cloud?
     storageWarning,
     reload,
     asOf,
+    me,
+    scope,
+    setScope,
+    members,
+    reloadMembers,
+    scopedData,
+    allSummaries,
     summaries,
     summaryFor,
-    upsertCustomer: (c) => commit((d) => ({ ...d, customers: upsert(d.customers, c) }), (r) => r.upsertCustomer(c)),
+    upsertCustomer: (input) => {
+      const isNew = !dataRef.current.customers.some((x) => x.id === input.id)
+      const c = remote && isNew && input.managedBy === undefined ? { ...input, managedBy: me } : input
+      commit((d) => ({ ...d, customers: upsert(d.customers, c) }), (r) => r.upsertCustomer(c))
+    },
     deleteCustomer: (id) =>
       commit(
         (d) => ({
@@ -329,7 +404,10 @@ export function StoreProvider({ children, cloud }: { children: ReactNode; cloud?
       }
     },
     replaceAll: (d) => replace(normalizeData(d)),
-    resetDemo: () => replace(buildSeed()),
+    resetDemo: () => {
+      const seed = buildSeed()
+      replace(remote ? { ...seed, customers: seed.customers.map((c) => ({ ...c, managedBy: me })) } : seed)
+    },
     clearAll: () => replace({ ...EMPTY, settings: dataRef.current.settings }),
   }
 

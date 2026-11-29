@@ -7,7 +7,11 @@ describe('cloud row mapping', () => {
   const seed = buildSeed()
 
   it('round-trips every seed customer, order and payment', () => {
-    for (const c of seed.customers) expect(fromCustomerRow(toCustomerRow(c))).toEqual(c)
+    for (const c of seed.customers) expect(fromCustomerRow(toCustomerRow(c))).toEqual({ ...c, managedBy: '' })
+    const managed = { ...seed.customers[0], managedBy: 'Owner@Example.com' }
+    expect(toCustomerRow(managed).managed_by).toBe('owner@example.com')
+    expect(fromCustomerRow(toCustomerRow(managed)).managedBy).toBe('owner@example.com')
+    expect(toCustomerRow({ ...managed, managedBy: '' }).managed_by).toBeNull()
     for (const o of seed.orders) expect(fromOrderRow(toOrderRow(o))).toEqual(o)
     for (const p of seed.payments) expect(fromPaymentRow(toPaymentRow(p))).toEqual(p)
   })

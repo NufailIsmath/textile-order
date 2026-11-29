@@ -15,6 +15,7 @@ export interface CustomerRow {
   grace_period_days: number
   notes: string
   created_at: string
+  managed_by?: string | null
 }
 export interface OrderRow {
   id: string
@@ -47,6 +48,7 @@ export const toCustomerRow = (c: Customer): CustomerRow => ({
   grace_period_days: c.gracePeriodDays,
   notes: c.notes,
   created_at: c.createdAt,
+  managed_by: c.managedBy ? c.managedBy.toLowerCase() : null,
 })
 export const fromCustomerRow = (r: CustomerRow): Customer => ({
   id: r.id,
@@ -59,6 +61,7 @@ export const fromCustomerRow = (r: CustomerRow): Customer => ({
   gracePeriodDays: Number(r.grace_period_days),
   notes: r.notes ?? '',
   createdAt: String(r.created_at).slice(0, 10),
+  managedBy: r.managed_by ? String(r.managed_by).toLowerCase() : '',
 })
 export const toOrderRow = (o: Order): OrderRow => ({
   id: o.id,

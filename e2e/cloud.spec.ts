@@ -8,11 +8,12 @@ test.use({ deviceScaleFactor: 2 })
 const OWNER = { email: 'owner@example.com', password: 'owner-pass' }
 const STAFF = { email: 'staff@example.com', password: 'staff-pass' }
 const STRANGER = { email: 'stranger@example.com', password: 'stranger-pass' }
+const OWNER2 = { email: 'second.owner@example.com', password: 'owner2-pass' }
 
 let fake: FakeSupabase
 
 test.beforeEach(async ({ page }) => {
-  fake = new FakeSupabase({ users: [OWNER, STAFF, STRANGER], members: [{ email: OWNER.email, role: 'owner' }] })
+  fake = new FakeSupabase({ users: [OWNER, STAFF, STRANGER, OWNER2], members: [{ email: OWNER.email, role: 'owner' }] })
   await fake.install(page)
   page.on('dialog', (d) => d.accept()) // confirm() prompts
 })
@@ -107,7 +108,7 @@ test('changes made on another device appear; failed saves are reported and rolle
   // another device inserts a customer directly in the database
   fake.tables.customers.push({
     id: '11111111-1111-4111-8111-111111111111', name: 'Added Elsewhere', contact_person: '', phone: '', email: '', address: '',
-    credit_limit: 1000, grace_period_days: 7, notes: '', created_at: '2026-11-01',
+    credit_limit: 1000, grace_period_days: 7, notes: '', created_at: '2026-11-01', managed_by: OWNER.email,
   })
   // the app refreshes when the tab becomes visible again (and on realtime events)
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
@@ -179,4 +180,75 @@ test('expired or used email link shows a helpful message and a clean address', a
   await page.getByLabel('Password').fill(OWNER.password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+})
+
+test('each owner sees their own customers first and can switch to all', async ({ page }) => {
+  fake.tables.members.push({ email: OWNER2.email, role: 'owner' })
+
+  // Owner A loads demo data → all 10 demo customers are managed by A
+  await signIn(page, OWNER)
+  await expect(page.getByText('Welcome! Add your first customer')).toBeVisible()
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: 'Load demo data' }).click()
+  await saved(page)
+  expect(fake.tables.customers.every((c) => c.managed_by === OWNER.email)).toBe(true)
+  await page.goto('/#/customers')
+  await expect(page.getByTestId('customer-row')).toHaveCount(10)
+  await expect(page.getByTestId('scope-switch').first()).toHaveValue('mine')
+
+  // A hands one customer over to owner B from the customer page
+  await page.getByTestId('customer-row').filter({ hasText: 'Urban Threads' }).click()
+  await page.getByTestId('managed-by-select').selectOption(OWNER2.email)
+  await saved(page)
+  expect(fake.tables.customers.find((c) => c.name === 'Urban Threads')!.managed_by).toBe(OWNER2.email)
+  await page.goto('/#/customers')
+  await expect(page.getByTestId('customer-row')).toHaveCount(9)
+  await page.getByRole('button', { name: 'Sign out' }).first().click()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+
+  // Owner B: starts on "My customers" → only Urban Threads, and only its orders/payments
+  await signIn(page, OWNER2)
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  await page.goto('/#/customers')
+  await expect(page.getByTestId('customer-row')).toHaveCount(1)
+  await expect(page.getByTestId('customer-row')).toContainText('Urban Threads')
+  await page.goto('/#/orders')
+  await expect(page.locator('tbody tr')).toHaveCount(2) // Urban Threads has 2 orders
+  await page.screenshot({ path: path.join(SHOTS, '24-cloud-my-customers.png'), fullPage: true })
+
+  // B creates a customer → automatically managed by B
+  await page.goto('/#/customers')
+  await page.getByRole('button', { name: '+ New customer' }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg.getByLabel('Managed by')).toHaveValue(OWNER2.email)
+  await dlg.getByLabel('Customer / business name').fill('B Fabrics')
+  await dlg.getByRole('button', { name: 'Create customer' }).click()
+  await saved(page)
+  expect(fake.tables.customers.find((c) => c.name === 'B Fabrics')!.managed_by).toBe(OWNER2.email)
+
+  // switch to All → sees everyone, with "managed by" chips
+  await page.goto('/#/customers')
+  await page.getByTestId('scope-switch').first().selectOption('all')
+  await expect(page.getByTestId('customer-row')).toHaveCount(11)
+  await expect(page.getByTestId('customer-row').filter({ hasText: 'Silk Route Garments' }).getByTestId('managed-by')).toHaveText('owner')
+  // or look at A's customers only
+  await page.getByTestId('scope-switch').first().selectOption(`member:${OWNER.email}`)
+  await expect(page.getByTestId('customer-row')).toHaveCount(9)
+  await page.screenshot({ path: path.join(SHOTS, '25-cloud-scope-switch.png'), fullPage: true })
+})
+
+test('unassigned customers can be claimed', async ({ page }) => {
+  fake.tables.customers.push(
+    { id: '22222222-2222-4222-8222-222222222222', name: 'Old Customer One', contact_person: '', phone: '', email: '', address: '', credit_limit: 1000, grace_period_days: 7, notes: '', created_at: '2026-10-01', managed_by: null },
+    { id: '33333333-3333-4333-8333-333333333333', name: 'Old Customer Two', contact_person: '', phone: '', email: '', address: '', credit_limit: 1000, grace_period_days: 7, notes: '', created_at: '2026-10-01' },
+  )
+  await signIn(page, OWNER)
+  await expect(page.getByText('No customers are assigned to you yet')).toBeVisible()
+  await page.goto('/#/customers')
+  await expect(page.getByTestId('unassigned-banner')).toContainText('2 customers are not assigned')
+  await page.getByRole('button', { name: 'Assign all to me' }).click()
+  await saved(page)
+  await expect(page.getByTestId('customer-row')).toHaveCount(2)
+  await expect(page.getByTestId('unassigned-banner')).toHaveCount(0)
+  expect(fake.tables.customers.every((c) => c.managed_by === OWNER.email)).toBe(true)
 })
