@@ -47,15 +47,15 @@ npm run e2e        # end-to-end tests (Playwright) for browser-only and cloud mo
    on conflict (email) do update set role = 'owner';
    ```
 4. **Allow sign-in links back to your site**: *Authentication* → *URL Configuration* → set **Site URL** to your hosted address (e.g. `https://textile-order.pages.dev`), and add `http://localhost:5173` under *Redirect URLs* for local testing.
-5. **Get your keys**: *Project Settings* → *API* → copy the **Project URL** and the **anon public** key.
+5. **Get your keys**: *Project Settings* → *API Keys* → copy the **Project URL** and the **publishable** key (`sb_publishable_…`; older projects call it the *anon public* key). Never use the **secret** key in the app.
 6. **Give the keys to the app**:
    - Locally: copy `.env.example` to `.env.local` and fill both values, then run `npm run dev`.
-   - On your host: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as environment variables, then redeploy.
+   - On your host: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` as environment variables, then redeploy.
 7. Open the app → **Create account** with the email from step 3 → confirm the email → sign in.
 8. Already have data in the browser? Go to *Settings* → **Upload browser data to cloud**.
 9. **Add staff**: *Settings* → *Team* → add their email. They then open the app and choose *Create account* with that same email. People who are not on the team list can sign up but see nothing.
 
-The anon key is safe to put in the website. Access is enforced in the database by row level security: only emails on the team list can read or write, and only owners can manage the team.
+The publishable (anon) key is safe to put in the website. Access is enforced in the database by row level security: only emails on the team list can read or write, and only owners can manage the team.
 
 ## Hosting (free)
 
@@ -64,7 +64,7 @@ The app builds to static files (`npm run build` → `dist/`), so any static host
 **Cloudflare Pages** (recommended: free, unlimited bandwidth, works with private repos)
 1. <https://dash.cloudflare.com> → *Workers & Pages* → *Create* → *Pages* → *Connect to Git* → pick this repo.
 2. Build command: `npm run build` · Output directory: `dist`.
-3. *Environment variables*: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (leave them out for browser-only mode).
+3. *Environment variables*: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (leave them out for browser-only mode).
 4. Deploy. Every push redeploys automatically. You can add your own domain under *Custom domains*.
 
 Netlify and Vercel work the same way (build `npm run build`, publish `dist`).
