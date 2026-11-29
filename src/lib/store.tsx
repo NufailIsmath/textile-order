@@ -181,7 +181,11 @@ export function StoreProvider({ children, cloud }: { children: ReactNode; cloud?
         setLoading(false)
       })
       .catch((e: Error) => {
-        setStorageWarning(`Could not load data from the cloud: ${e.message}`)
+        setStorageWarning(
+          /permission denied for (table|schema|function)/i.test(e.message)
+            ? `The database is missing table permissions (${e.message}). The owner should re-run the latest supabase/schema.sql in Supabase → SQL Editor, then reload.`
+            : `Could not load data from the cloud: ${e.message}`,
+        )
         setLoading(false)
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps

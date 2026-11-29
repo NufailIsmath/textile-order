@@ -92,6 +92,15 @@ begin
   end loop;
 end $$;
 
+-- ─────────────────────────── Table permissions (grants) ───────────────────────────
+-- Newer Supabase projects do not expose new tables to signed-in users automatically.
+-- Row level security above still decides WHICH rows each person can see or change.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.customers, public.orders, public.payments, public.settings, public.members to authenticated;
+grant execute on function public.my_role(), public.is_member(), public.is_owner() to authenticated;
+-- nobody who is signed out gets any access
+revoke all on public.customers, public.orders, public.payments, public.settings, public.members from anon;
+
 -- ───────────────────────── Live updates between devices ─────────────────────────
 do $$
 begin
