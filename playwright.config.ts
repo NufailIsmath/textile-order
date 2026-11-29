@@ -14,6 +14,8 @@ export default defineConfig({
       url: 'http://localhost:4173',
       reuseExistingServer: true,
       timeout: 120_000,
+      // process env beats .env.local, so a developer's real Supabase keys never leak into the local-mode test build
+      env: { VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '', VITE_SUPABASE_ANON_KEY: '' },
     },
     {
       // cloud mode: built with Supabase keys pointing at a fake host the tests intercept
@@ -21,7 +23,7 @@ export default defineConfig({
       url: 'http://localhost:4174',
       reuseExistingServer: true,
       timeout: 120_000,
-      env: { VITE_SUPABASE_URL: 'http://fake-supabase.test', VITE_SUPABASE_ANON_KEY: 'test-anon-key' },
+      env: { VITE_SUPABASE_URL: 'http://fake-supabase.test', VITE_SUPABASE_PUBLISHABLE_KEY: 'test-anon-key', VITE_SUPABASE_ANON_KEY: '' },
     },
   ],
   projects: [
