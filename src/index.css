@@ -5,6 +5,9 @@
 }
 
 html, body, #root { height: 100%; }
+body { overflow-x: clip; }
+/* bigger touch targets for coarse pointers (phones) */
+@media (pointer: coarse) { button, [role="tab"], a { touch-action: manipulation; } }
 body { @apply bg-slate-50 text-slate-800 antialiased; }
 
 .tabular { font-variant-numeric: tabular-nums; }

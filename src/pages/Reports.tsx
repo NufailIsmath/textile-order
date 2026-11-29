@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, OrderStatusBadge, PageHeader, StatusIcon, Table, Tabs, Td, Th, UsageMeter, cx } from '../components/ui'
+import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, OrderStatusBadge, PageHeader, StatusIcon, Table, Tabs, Td, Th, UsageMeter, cx, CardList } from '../components/ui'
 import { agingFor, AGING_LABELS, round2, type AgingBucket, compareUsageDesc } from '../lib/calc'
 import { downloadCSV } from '../lib/csv'
 import { addDays, formatDate } from '../lib/dates'
@@ -93,6 +93,28 @@ export default function Reports() {
               <span>Limit basis: <strong>{data.settings.limitBasis === 'outstanding' ? 'Outstanding balance' : 'Total purchases'}</strong></span>
             </div>
             {limitRows.length === 0 ? <EmptyState title="No customers to show" /> : (
+              <>
+              <CardList>
+                {limitRows.map((s) => {
+                  const red = s.limitStatus === 'exceeded'
+                  return (
+                    <li key={s.customer.id} data-testid="report-card" data-limit-status={s.limitStatus} className={cx('border-l-4 px-4 py-3', red ? 'border-l-red-600 bg-red-50' : s.limitStatus === 'warning' ? 'border-l-amber-400' : 'border-l-transparent')}>
+                      <div className="flex items-start justify-between gap-3">
+                        <p className={cx('flex min-w-0 items-center gap-1.5 font-semibold', red ? 'text-red-700' : 'text-slate-900')}>{red && <StatusIcon status="exceeded" className="h-4 w-4 shrink-0" />}<span className="truncate">{s.customer.name}</span></p>
+                        <p className={cx('tabular shrink-0 font-semibold', red ? 'text-red-700' : 'text-slate-900')}>{money(s.outstanding)}</p>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1"><LimitBadge status={s.limitStatus} /><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /></div>
+                      <div className="mt-2"><UsageMeter pct={s.usagePct} status={s.limitStatus} /></div>
+                      <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                        <div><dt className="text-slate-500">Limit</dt><dd className="tabular font-medium">{money(s.customer.creditLimit)}</dd></div>
+                        <div><dt className="text-slate-500">Paid</dt><dd className="tabular font-medium text-emerald-700">{money(s.totalPaid)}</dd></div>
+                        <div><dt className="text-slate-500">Past grace</dt><dd className={cx('tabular font-medium', s.overdueAmount > 0 ? 'text-red-700' : 'text-slate-400')}>{s.overdueAmount > 0 ? money(s.overdueAmount) : '—'}</dd></div>
+                      </dl>
+                    </li>
+                  )
+                })}
+              </CardList>
+              <div className="hidden md:block">
               <Table>
                 <thead><tr><Th>Customer</Th><Th>Status</Th><Th right>Max limit</Th><Th right>Grace</Th><Th right>Purchases</Th><Th right>Paid</Th><Th right>Outstanding</Th><Th>Usage</Th><Th right>Grace exceeded</Th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
@@ -127,12 +149,31 @@ export default function Reports() {
                   </tr>
                 </tfoot>
               </Table>
+              </div>
+              </>
             )}
           </>
         )}
 
         {r === 'aging' &&
           (agingRows.length === 0 ? <EmptyState title="No outstanding balances" /> : (
+            <>
+            <CardList>
+              {agingRows.map(({ s, a }) => (
+                <li key={s.customer.id} className={cx('px-4 py-3', s.limitStatus === 'exceeded' && 'bg-red-50')}>
+                  <div className="flex justify-between gap-3">
+                    <p className={cx('truncate font-semibold', s.limitStatus === 'exceeded' ? 'text-red-700' : 'text-slate-900')}>{s.customer.name}</p>
+                    <p className="tabular shrink-0 font-semibold">{money(sum(BUCKETS.map((b) => a[b])))}</p>
+                  </div>
+                  <dl className="mt-2 space-y-1 text-xs">
+                    {BUCKETS.filter((b) => a[b] > 0).map((b) => (
+                      <div key={b} className="flex justify-between"><dt className="text-slate-500">{AGING_LABELS[b]}</dt><dd className={cx('tabular font-medium', b !== 'current' && 'text-red-700')}>{money(a[b])}</dd></div>
+                    ))}
+                  </dl>
+                </li>
+              ))}
+            </CardList>
+            <div className="hidden md:block">
             <Table>
               <thead><tr><Th>Customer</Th>{BUCKETS.map((b) => <Th key={b} right>{AGING_LABELS[b]}</Th>)}<Th right>Total</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">
@@ -148,10 +189,31 @@ export default function Reports() {
                 <tr><Td>Total</Td>{BUCKETS.map((b) => <Td key={b} right>{money(sum(agingRows.map(({ a }) => a[b])))}</Td>)}<Td right>{money(sum(agingRows.flatMap(({ a }) => BUCKETS.map((b) => a[b]))))}</Td></tr>
               </tfoot>
             </Table>
+            </div>
+            </>
           ))}
 
         {r === 'overdue' &&
           (overdueRows.length === 0 ? <EmptyState title="No orders past their grace period" body="Every order is either paid or still inside its grace period." /> : (
+            <>
+            <CardList>
+              {overdueRows.map(({ o, s }) => (
+                <li key={o.order.id} className="border-l-4 border-l-red-600 bg-red-50/60 px-4 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900">{o.order.orderNo}</p>
+                      <p className={cx('truncate text-sm', s.limitStatus === 'exceeded' ? 'font-medium text-red-700' : 'text-slate-600')}>{s.customer.name}</p>
+                    </div>
+                    <p className="tabular shrink-0 font-semibold text-red-700">{money(o.balance)}</p>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <OrderStatusBadge status={o.status} daysToDue={o.daysToDue} />
+                    <span className="text-xs text-red-700">Due {formatDate(o.order.dueDate)}</span>
+                  </div>
+                </li>
+              ))}
+            </CardList>
+            <div className="hidden md:block">
             <Table>
               <thead><tr><Th>Order</Th><Th>Customer</Th><Th>Order date</Th><Th>Due date</Th><Th right>Grace</Th><Th right>Total</Th><Th right>Paid</Th><Th right>Balance</Th><Th>Status</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">
@@ -171,6 +233,8 @@ export default function Reports() {
               </tbody>
               <tfoot className="bg-slate-50 font-semibold"><tr><Td colSpan={7}>Total past grace period</Td><Td right className="text-red-600">{money(sum(overdueRows.map(({ o }) => o.balance)))}</Td><Td /></tr></tfoot>
             </Table>
+            </div>
+            </>
           ))}
 
         {r === 'collections' &&
@@ -181,6 +245,19 @@ export default function Reports() {
                   <div key={m}><p className="text-xs text-slate-500">{m}</p><p className="tabular font-semibold">{money(sum(collections.filter((p) => p.method === m).map((p) => p.amount)))}</p></div>
                 ))}
               </div>
+              <>
+              <CardList>
+                {collections.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-slate-900">{cname(p.customerId)}</p>
+                      <p className="text-xs text-slate-500">{formatDate(p.date)} · {p.method}{p.reference && ` · ${p.reference}`}</p>
+                    </div>
+                    <p className="tabular shrink-0 font-semibold text-emerald-700">{money(p.amount)}</p>
+                  </li>
+                ))}
+              </CardList>
+              <div className="hidden md:block">
               <Table>
                 <thead><tr><Th>Date</Th><Th>Customer</Th><Th>Method</Th><Th>Reference</Th><Th right>Amount</Th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
@@ -190,6 +267,8 @@ export default function Reports() {
                 </tbody>
                 <tfoot className="bg-slate-50 font-semibold"><tr><Td colSpan={4}>Total collected ({collections.length})</Td><Td right className="text-emerald-700">{money(sum(collections.map((p) => p.amount)))}</Td></tr></tfoot>
               </Table>
+              </div>
+              </>
             </>
           ))}
       </Card>

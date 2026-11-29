@@ -25,7 +25,8 @@ export default defineConfig({
     },
   ],
   projects: [
-    { name: 'local', testIgnore: /cloud\.spec\.ts/, use: { ...desktop, baseURL: 'http://localhost:4173' } },
+    { name: 'local', testIgnore: /(cloud|mobile)\.spec\.ts/, use: { ...desktop, baseURL: 'http://localhost:4173' } },
+    { name: 'mobile', testMatch: /mobile\.spec\.ts/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'cloud', testMatch: /cloud\.spec\.ts/, use: { ...desktop, baseURL: 'http://localhost:4174' } },
   ],
 })

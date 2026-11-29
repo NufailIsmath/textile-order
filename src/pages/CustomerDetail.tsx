@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CustomerForm, OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, ConfirmButton, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Tabs, Td, Th, UsageMeter, cx, useToast } from '../components/ui'
+import { Button, Card, ConfirmButton, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Tabs, Td, Th, UsageMeter, cx, useToast, CardList } from '../components/ui'
 import { allocatedTotal, ledger, unallocated } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -105,6 +105,52 @@ export default function CustomerDetail() {
           {s.orders.length === 0 ? (
             <EmptyState title="No orders yet" action={<Button onClick={() => setOrderModal({})}>+ New order</Button>} />
           ) : (
+            <>
+            <CardList>
+              {s.orders.map((o) => {
+                const pays = s.payments.flatMap((p) => p.allocations.filter((a) => a.orderId === o.order.id).map((a) => ({ p, a })))
+                const isOpen = expanded === o.order.id
+                return (
+                  <li key={o.order.id} data-testid="order-card" className={cx('border-l-4 px-4 py-3', o.status === 'Overdue' ? 'border-l-red-600 bg-red-50/60' : o.status === 'Paid' ? 'border-l-emerald-500' : 'border-l-transparent')}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900">{o.order.orderNo}</p>
+                        <p className="text-xs text-slate-500">{formatDate(o.order.date)} · due <span className={cx(o.status === 'Overdue' && 'font-medium text-red-700')}>{formatDate(o.order.dueDate)}</span></p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className={cx('tabular font-semibold', o.status === 'Overdue' ? 'text-red-700' : 'text-slate-900')}>{money(o.balance)}</p>
+                        <p className="text-[11px] text-slate-500">of {money(o.total)}</p>
+                      </div>
+                    </div>
+                    <div className="mt-2"><OrderStatusBadge status={o.status} daysToDue={o.daysToDue} /></div>
+                    {isOpen && (
+                      <div className="mt-3 space-y-3 rounded-lg bg-white p-3 text-sm ring-1 ring-slate-200">
+                        <ul className="space-y-1">
+                          {o.order.items.map((i) => (
+                            <li key={i.id} className="flex justify-between gap-3"><span className="min-w-0">{i.product} <span className="text-slate-500">· {i.quantity} {i.unit} × {money(i.rate)}</span></span><span className="tabular shrink-0">{money(i.quantity * i.rate)}</span></li>
+                          ))}
+                        </ul>
+                        <div className="border-t border-slate-100 pt-2">
+                          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Payment breakdown</p>
+                          {pays.length === 0 && o.credit === 0 ? <p className="text-slate-500">No payments applied yet.</p> : (
+                            <ul className="space-y-1">
+                              {pays.map(({ p, a }) => <li key={p.id} className="flex justify-between gap-3"><span>{formatDate(p.date)} · {p.method}</span><span className="tabular text-emerald-700">{money(a.amount)}</span></li>)}
+                              {o.credit > 0 && <li className="flex justify-between gap-3"><span>Advance credit applied</span><span className="tabular text-emerald-700">{money(o.credit)}</span></li>}
+                            </ul>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    <div className="mt-3 grid grid-cols-3 gap-2">
+                      <Button variant="ghost" aria-expanded={isOpen} onClick={() => setExpanded(isOpen ? null : o.order.id)}>{isOpen ? 'Hide' : 'Details'}</Button>
+                      {o.balance > 0 ? <Button variant="secondary" onClick={() => setPayModal({ orderId: o.order.id })}>Pay</Button> : <span />}
+                      <Button variant="ghost" onClick={() => setOrderModal({ order: o.order })}>Edit</Button>
+                    </div>
+                  </li>
+                )
+              })}
+            </CardList>
+            <div className="hidden md:block">
             <Table sticky={false}>
               <thead><tr><Th /><Th>Order</Th><Th>Date</Th><Th>Due</Th><Th right>Total</Th><Th right>Paid</Th><Th right>Balance</Th><Th>Status</Th><Th right>Actions</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">
@@ -169,6 +215,8 @@ export default function CustomerDetail() {
                 })}
               </tbody>
             </Table>
+            </div>
+            </>
           )}
         </Card>
       )}
@@ -178,6 +226,29 @@ export default function CustomerDetail() {
           {s.payments.length === 0 ? (
             <EmptyState title="No payments recorded" action={<Button onClick={() => setPayModal({})}>Record payment</Button>} />
           ) : (
+            <>
+            <CardList>
+              {s.payments.map((p) => (
+                <li key={p.id} data-testid="payment-card" className="px-4 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900">{formatDate(p.date)}</p>
+                      <p className="text-xs text-slate-500">{p.method}{p.reference && ` · ${p.reference}`}</p>
+                    </div>
+                    <p className="tabular shrink-0 font-semibold text-emerald-700">{money(p.amount)}</p>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {p.allocations.map((a) => <span key={a.orderId} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{orderNo(a.orderId)}: <span className="tabular font-medium">{money(a.amount)}</span></span>)}
+                    {unallocated(p) > 0.004 && <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Advance: <span className="tabular font-medium">{money(unallocated(p))}</span></span>}
+                  </div>
+                  <div className="mt-3 flex gap-2">
+                    <Button className="flex-1" variant="secondary" onClick={() => setPayModal({ payment: p })}>Edit breakdown</Button>
+                    <ConfirmButton className="flex-1" variant="dangerGhost" message="Delete this payment?" onConfirm={() => deletePayment(p.id)}>Delete</ConfirmButton>
+                  </div>
+                </li>
+              ))}
+            </CardList>
+            <div className="hidden md:block">
             <Table>
               <thead><tr><Th>Date</Th><Th>Method</Th><Th>Reference</Th><Th right>Amount</Th><Th>Breakdown</Th><Th right>Actions</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">
@@ -206,6 +277,8 @@ export default function CustomerDetail() {
                 ))}
               </tbody>
             </Table>
+            </div>
+            </>
           )}
         </Card>
       )}
@@ -215,6 +288,28 @@ export default function CustomerDetail() {
           {s.orders.length + s.payments.length === 0 ? (
             <EmptyState title="Nothing to show yet" />
           ) : (
+            <>
+            <CardList>
+              {ledger(s).map((r) => {
+                const hot = r.balance > 0 && r.balance >= c.creditLimit && data.settings.limitBasis === 'outstanding'
+                return (
+                  <li key={r.id} className={cx('flex items-center justify-between gap-3 px-4 py-3', hot && 'bg-red-50/60')}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-slate-900">
+                        <span className={cx('mr-1.5 rounded px-1.5 py-0.5 text-[11px] font-medium', r.kind === 'Order' ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700')}>{r.kind}</span>
+                        {r.kind === 'Order' ? `+ ${money(r.debit)}` : `− ${money(r.credit)}`}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-slate-500">{formatDate(r.date)} · {r.ref}</p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className={cx('tabular text-sm font-semibold', hot ? 'text-red-700' : 'text-slate-900')}>{money(r.balance)}</p>
+                      <p className="text-[11px] text-slate-500">balance</p>
+                    </div>
+                  </li>
+                )
+              })}
+            </CardList>
+            <div className="hidden md:block">
             <Table>
               <thead><tr><Th>Date</Th><Th>Type</Th><Th>Reference</Th><Th right>Debit (order)</Th><Th right>Credit (payment)</Th><Th right>Balance</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">
@@ -230,6 +325,8 @@ export default function CustomerDetail() {
                 ))}
               </tbody>
             </Table>
+            </div>
+            </>
           )}
         </Card>
       )}

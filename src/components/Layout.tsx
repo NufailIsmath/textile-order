@@ -26,6 +26,7 @@ export default function Layout() {
   const [palette, setPalette] = useState(false)
   const [orderOpen, setOrderOpen] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
+  const [fab, setFab] = useState(false)
 
   const attention = summaries.filter((s) => s.limitStatus === 'exceeded' || s.overdueOrders > 0).length
   const overdueOrders = summaries.reduce((n, s) => n + s.overdueOrders, 0)
@@ -257,7 +258,7 @@ export default function Layout() {
             </div>
           )}
 
-          <main key={loc.pathname} className="print-full mx-auto max-w-7xl px-4 pt-6 pb-24 sm:px-6 lg:px-8 lg:py-8">
+          <main key={loc.pathname} className="print-full mx-auto max-w-7xl px-4 pt-6 pb-40 sm:px-6 lg:px-8 lg:py-8">
             {storageWarning && <div role="alert" className="no-print mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-300">{storageWarning}</div>}
             {loading ? (
               <div className="flex items-center justify-center gap-3 py-24 text-sm text-slate-500" role="status">
@@ -285,6 +286,45 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
+
+        {/* mobile quick-add button + action sheet */}
+        <button
+          onClick={() => setFab(true)}
+          className="no-print fixed right-4 z-30 grid h-14 w-14 place-items-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-900/30 transition-transform active:scale-95 lg:hidden cursor-pointer"
+          style={{ bottom: 'calc(4.5rem + env(safe-area-inset-bottom))' }}
+          aria-label="Quick add"
+        >
+          {Icons.plus('h-6 w-6')}
+        </button>
+        {fab && (
+          <div className="no-print fixed inset-0 z-50 flex items-end bg-slate-950/50 backdrop-blur-sm lg:hidden" role="dialog" aria-modal="true" aria-label="Quick add" onClick={() => setFab(false)}>
+            <div className="w-full rounded-t-3xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-200" aria-hidden />
+              <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Quick add</p>
+              {[
+                { label: 'New order', sub: 'Record a sale for a customer', icon: Icons.plus('h-5 w-5'), run: () => setOrderOpen(true) },
+                { label: 'Record payment', sub: 'Money received + breakdown', icon: Icons.cash('h-5 w-5'), run: () => setPayOpen(true) },
+                { label: 'New customer', sub: 'Set limit and grace period', icon: Icons.userPlus('h-5 w-5'), run: () => navigate('/customers?new=1') },
+              ].map((a) => (
+                <button
+                  key={a.label}
+                  onClick={() => {
+                    setFab(false)
+                    a.run()
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left hover:bg-slate-50 active:bg-slate-100 cursor-pointer"
+                >
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-600">{a.icon}</span>
+                  <span>
+                    <span className="block font-semibold text-slate-900">{a.label}</span>
+                    <span className="block text-xs text-slate-500">{a.sub}</span>
+                  </span>
+                </button>
+              ))}
+              <button onClick={() => setFab(false)} className="mt-2 w-full rounded-xl bg-slate-100 py-3 text-sm font-semibold text-slate-700 cursor-pointer">Cancel</button>
+            </div>
+          </div>
+        )}
 
         <CommandPalette open={palette} onClose={closePalette} actions={actions} />
         {orderOpen && <OrderForm open onClose={() => setOrderOpen(false)} />}

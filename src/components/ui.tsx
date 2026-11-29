@@ -191,7 +191,7 @@ export function OrderStatusBadge({ status, daysToDue }: { status: OrderStatus; d
     extra = daysToDue < 0 ? `${-daysToDue}d late` : daysToDue === 0 ? 'due today' : `${daysToDue}d left`
   }
   return (
-    <span className="inline-flex flex-col items-start gap-0.5">
+    <span className="relative inline-flex flex-col items-start gap-0.5">
       <span
         data-order-status={status}
         className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', ORDER_STYLES[status])}
@@ -262,7 +262,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
 }
 
 const inputCls =
-  'block w-full rounded-lg border-0 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600'
+  'block w-full rounded-lg border-0 bg-white px-3 py-2.5 text-base text-slate-900 sm:py-2 sm:text-sm shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600'
 
 export function Field({ label, hint, error, children, className }: { label: string; hint?: ReactNode; error?: string; children: (id: string) => ReactNode; className?: string }) {
   const id = useId()
@@ -301,7 +301,7 @@ export function EmptyState({ title, body, action }: { title: string; body?: stri
 /** Wide tables scroll horizontally; the first column stays pinned so the owner always sees whose row it is. */
 export function Table({ children, sticky = true }: { children: ReactNode; sticky?: boolean }) {
   return (
-    <div className="scroll-x overflow-x-auto">
+    <div className="scroll-x relative overflow-x-auto">
       <table className={cx('min-w-full divide-y divide-slate-200 text-sm', sticky && 'tbl-sticky')}>{children}</table>
     </div>
   )
@@ -340,4 +340,9 @@ export function ConfirmButton({ onConfirm, children, message, ...rest }: { onCon
       {children}
     </Button>
   )
+}
+
+/** Mobile-first list of tappable cards (use instead of a wide table below the md breakpoint). */
+export function CardList({ children, className }: { children: ReactNode; className?: string }) {
+  return <ul className={cx('divide-y divide-slate-100 md:hidden', className)}>{children}</ul>
 }

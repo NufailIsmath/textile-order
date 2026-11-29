@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, EmptyState, Input, OrderStatusBadge, PageHeader, Select, StatusIcon, Table, Td, Th, cx, STATUS_LABEL } from '../components/ui'
+import { Button, Card, EmptyState, Input, OrderStatusBadge, PageHeader, Select, StatusIcon, Table, Td, Th, cx, STATUS_LABEL, CardList } from '../components/ui'
 import { round2, type OrderStatus } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -45,6 +45,34 @@ export default function Orders() {
         {rows.length === 0 ? (
           <EmptyState title="No orders found" body={all.length ? 'Try clearing the filters above.' : data.customers.length ? 'Create the first order for a customer.' : 'Add a customer first, then record their orders here.'} action={!all.length && data.customers.length > 0 && <Button onClick={() => setModal({})}>+ New order</Button>} />
         ) : (
+          <>
+          <CardList>
+            {rows.map((o) => (
+              <li key={o.order.id} data-testid="order-card" className={cx('border-l-4 px-4 py-3', o.status === 'Overdue' ? 'border-l-red-600 bg-red-50/60' : o.status === 'Paid' ? 'border-l-emerald-500' : 'border-l-transparent')}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900">{o.order.orderNo}</p>
+                    <Link to={`/customers/${o.customer.id}`} className={cx('block truncate text-sm', o.limitStatus === 'exceeded' ? 'font-medium text-red-700' : 'text-indigo-700')}>{o.customer.name}</Link>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className={cx('tabular font-semibold', o.status === 'Overdue' ? 'text-red-700' : 'text-slate-900')}>{money(o.balance)}</p>
+                    <p className="text-[11px] text-slate-500">of {money(o.total)}</p>
+                  </div>
+                </div>
+                <p className="mt-1 truncate text-xs text-slate-500">{o.order.items.map((i) => i.product).join(', ')}</p>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <OrderStatusBadge status={o.status} daysToDue={o.daysToDue} />
+                  <span className={cx('text-xs', o.status === 'Overdue' ? 'font-medium text-red-700' : 'text-slate-500')}>Due {formatDate(o.order.dueDate)}</span>
+                </div>
+                <div className="mt-3 flex gap-2">
+                  {o.balance > 0 && <Button className="flex-1" variant="secondary" onClick={() => setPay({ customerId: o.customer.id, orderId: o.order.id })}>Record payment</Button>}
+                  <Button className="flex-1" variant="ghost" onClick={() => setModal({ order: o.order })}>Edit</Button>
+                </div>
+              </li>
+            ))}
+            <li className="flex justify-between bg-slate-50 px-4 py-3 text-sm font-semibold"><span>Balance ({rows.length})</span><span className="tabular">{money(totals.balance)}</span></li>
+          </CardList>
+          <div className="hidden md:block">
           <Table>
             <thead><tr><Th>Order</Th><Th>Customer</Th><Th>Items</Th><Th>Date</Th><Th>Due</Th><Th right>Total</Th><Th right>Paid</Th><Th right>Balance</Th><Th>Status</Th><Th right /></tr></thead>
             <tbody className="divide-y divide-slate-100">
@@ -72,6 +100,8 @@ export default function Orders() {
               <tr><Td colSpan={5}>Total ({rows.length})</Td><Td right>{money(totals.total)}</Td><Td right className="text-emerald-700">{money(round2(totals.total - totals.balance))}</Td><Td right>{money(totals.balance)}</Td><Td colSpan={2} /></tr>
             </tfoot>
           </Table>
+          </div>
+          </>
         )}
       </Card>
       {modal && <OrderForm open initial={modal.order} customerId={customer || undefined} onClose={() => setModal(null)} />}

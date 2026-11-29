@@ -18,6 +18,15 @@ A web app for tracking each customer's orders, payments, credit limit and grace 
   - **Browser only** (default, no setup): data is saved in this browser, with backup and restore to a file from Settings. It ships with 10 demo customers.
   - **Cloud** (Supabase, free plan): sign-in with email and password, data shared across all devices and staff, live updates when someone else makes a change, and a team list that controls who has access.
 
+## Mobile
+
+The app is designed phone-first:
+- Lists show as cards on phones and as tables on larger screens.
+- A bottom tab bar and a floating **+** button give quick access to new orders, payments and customers.
+- Forms open as bottom sheets, and inputs are sized so iPhones do not zoom in when you tap them.
+- No page scrolls sideways (this is checked by automated tests).
+- Tip: open the site in your phone's browser and choose **Add to Home Screen** to use it like an app.
+
 ## Run
 
 ```bash
