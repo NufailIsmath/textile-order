@@ -393,7 +393,7 @@ test('grace period exceeded is shown in red for orders and customers, and clears
   await expect(headerBadge).toHaveText(/Grace period exceeded \(2\)/)
   expect(await isRedBackground(headerBadge)).toBe(true)
 
-  const orderBadges = page.locator('[data-order-status="Overdue"]')
+  const orderBadges = page.locator('[data-order-status="Overdue"]:visible')
   await expect(orderBadges).toHaveCount(2)
   await expect(orderBadges.first()).toContainText('Grace period exceeded')
   await expect(orderBadges.first()).toContainText('d late')
