@@ -14,7 +14,9 @@ A web app for tracking each customer's orders, payments, credit limit and grace 
 - **Customer statement** with a running balance (printable).
 - **Reports**: Limits & balances (rows over the limit shown in red), Receivables aging, Grace period exceeded orders and Collections by date range. Each report exports to CSV (opens in Excel) and can be printed or saved as PDF.
 - **Dashboard**: total outstanding, overdue, customers over the limit, collections this month, an aging chart and the most overdue orders.
-- Data is saved in the browser (localStorage), with **backup and restore** to a JSON file from Settings. It ships with 10 demo customers.
+- **Two storage modes**:
+  - **Browser only** (default, no setup): data is saved in this browser, with backup and restore to a file from Settings. It ships with 10 demo customers.
+  - **Cloud** (Supabase, free plan): sign-in with email and password, data shared across all devices and staff, live updates when someone else makes a change, and a team list that controls who has access.
 
 ## Run
 
@@ -23,8 +25,42 @@ npm install
 npm run dev        # http://localhost:5173
 npm run build      # static site in dist/ (deploy anywhere)
 npm test           # unit tests (Vitest)
-npm run e2e        # end-to-end tests (Playwright) + screenshots in screenshots/
+npm run e2e        # end-to-end tests (Playwright) for browser-only and cloud mode (simulated Supabase) + screenshots in screenshots/
 ```
 
+## Cloud setup (shared data and logins), about 10 minutes
+
+1. **Create a free Supabase project** at <https://supabase.com> → *New project*. Pick a region close to you (e.g. Mumbai or Singapore for Sri Lanka) and save the database password somewhere safe.
+2. **Create the tables**: *SQL Editor* → *New query* → paste all of [`supabase/schema.sql`](supabase/schema.sql) → *Run*.
+3. **Make yourself the owner**: in a new query, run this with your own email:
+   ```sql
+   insert into public.members (email, role) values ('you@yourbusiness.com', 'owner')
+   on conflict (email) do update set role = 'owner';
+   ```
+4. **Allow sign-in links back to your site**: *Authentication* → *URL Configuration* → set **Site URL** to your hosted address (e.g. `https://textile-order.pages.dev`), and add `http://localhost:5173` under *Redirect URLs* for local testing.
+5. **Get your keys**: *Project Settings* → *API* → copy the **Project URL** and the **anon public** key.
+6. **Give the keys to the app**:
+   - Locally: copy `.env.example` to `.env.local` and fill both values, then run `npm run dev`.
+   - On your host: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as environment variables, then redeploy.
+7. Open the app → **Create account** with the email from step 3 → confirm the email → sign in.
+8. Already have data in the browser? Go to *Settings* → **Upload browser data to cloud**.
+9. **Add staff**: *Settings* → *Team* → add their email. They then open the app and choose *Create account* with that same email. People who are not on the team list can sign up but see nothing.
+
+The anon key is safe to put in the website. Access is enforced in the database by row level security: only emails on the team list can read or write, and only owners can manage the team.
+
+## Hosting (free)
+
+The app builds to static files (`npm run build` → `dist/`), so any static host works.
+
+**Cloudflare Pages** (recommended: free, unlimited bandwidth, works with private repos)
+1. <https://dash.cloudflare.com> → *Workers & Pages* → *Create* → *Pages* → *Connect to Git* → pick this repo.
+2. Build command: `npm run build` · Output directory: `dist`.
+3. *Environment variables*: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (leave them out for browser-only mode).
+4. Deploy. Every push redeploys automatically. You can add your own domain under *Custom domains*.
+
+Netlify and Vercel work the same way (build `npm run build`, publish `dist`).
+
+**Moving to paid later**: upgrade the plan in the same Cloudflare or Supabase dashboard. Your address, data and code stay the same.
+
 ## Tech
-React 19 · TypeScript · Vite · Tailwind CSS v4 · React Router · Vitest · Playwright
+React 19 · TypeScript · Vite · Tailwind CSS v4 · React Router · Supabase (Postgres, Auth, Realtime) · Vitest · Playwright

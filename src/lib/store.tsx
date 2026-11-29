@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { summarizeCustomer, type CustomerSummary } from './calc'
 import { today } from './dates'
+import type { Remote, Role } from './remote'
 import { buildSeed, DEFAULT_SETTINGS } from './seed'
 import { PAYMENT_METHODS, type Customer, type Data, type Order, type Payment, type Settings } from './types'
 
@@ -86,10 +87,25 @@ function load(): Data {
   }
 }
 
+export interface CloudSession {
+  remote: Remote
+  role: Role
+  email: string
+  signOut: () => void
+}
+
 interface Store {
   data: Data
+  /** 'cloud' = shared Supabase database with logins, 'local' = this browser only */
+  mode: 'local' | 'cloud'
+  cloud: Omit<CloudSession, 'remote'> | null
+  remote: Remote | null
+  loading: boolean
+  /** number of cloud saves in flight */
+  saving: number
   /** non-empty when something went wrong reading/saving data */
   storageWarning: string
+  reload: () => void
   asOf: string
   summaries: CustomerSummary[]
   summaryFor: (customerId: string) => CustomerSummary | undefined
@@ -115,15 +131,103 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return copy
 }
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState<Data>(load)
+const EMPTY: Data = { customers: [], orders: [], payments: [], settings: { ...DEFAULT_SETTINGS } }
+
+/** Data saved in this browser (used to offer "upload to cloud" after switching to cloud mode). */
+export function readLocalData(): Data | null {
+  try {
+    const raw = localStorage.getItem(KEY)
+    return raw ? normalizeData(JSON.parse(raw)) : null
+  } catch {
+    return null
+  }
+}
+
+export function StoreProvider({ children, cloud }: { children: ReactNode; cloud?: CloudSession }) {
+  const remote = cloud?.remote ?? null
+  const [data, setDataState] = useState<Data>(() => (remote ? EMPTY : load()))
+  const dataRef = useRef(data)
+  const setData = (d: Data) => {
+    dataRef.current = d
+    setDataState(d)
+  }
+  const [loading, setLoading] = useState(!!remote)
+  const [saving, setSaving] = useState(0)
+  const pendingRef = useRef(0)
+  const reloadQueued = useRef(false)
   const [asOf, setAsOf] = useState(today)
   const [storageWarning, setStorageWarning] = useState(
-    recoveredKey ? `Saved data could not be read. A copy was kept in browser storage as "${recoveredKey}". Restore a backup from Settings.` : '',
+    !remote && recoveredKey ? `Saved data could not be read. A copy was kept in browser storage as "${recoveredKey}". Restore a backup from Settings.` : '',
   )
   const skipWrite = useRef(false)
 
+  /* ----------------------------- cloud mode ----------------------------- */
+  const reload = useCallback(() => {
+    if (!remote) return
+    if (pendingRef.current > 0) {
+      reloadQueued.current = true // wait for our own saves to finish first
+      return
+    }
+    remote
+      .fetchAll()
+      .then((d) => {
+        if (pendingRef.current > 0) {
+          reloadQueued.current = true
+          return
+        }
+        setData(normalizeData(d))
+        setLoading(false)
+      })
+      .catch((e: Error) => {
+        setStorageWarning(`Could not load data from the cloud: ${e.message}`)
+        setLoading(false)
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remote])
+
   useEffect(() => {
+    if (!remote) return
+    reload()
+    const unsub = remote.subscribe(reload)
+    const onVisible = () => document.visibilityState === 'visible' && reload()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      unsub()
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [remote, reload])
+
+  const run = (p: Promise<unknown>) => {
+    pendingRef.current++
+    setSaving((n) => n + 1)
+    p.then(() => setStorageWarning((w) => (w.startsWith('Could not save') ? '' : w)))
+      .catch((e: Error) => {
+        setStorageWarning(`Could not save your last change (${e.message}). The latest data from the cloud has been reloaded — please try again.`)
+        reloadQueued.current = true
+      })
+      .finally(() => {
+        pendingRef.current--
+        setSaving((n) => n - 1)
+        if (pendingRef.current === 0 && reloadQueued.current) {
+          reloadQueued.current = false
+          reload()
+        }
+      })
+  }
+
+  /** Apply a change locally right away, then (in cloud mode) persist it. */
+  const commit = (change: (d: Data) => Data, op?: (r: Remote, before: Data, after: Data) => Promise<unknown>) => {
+    const before = dataRef.current
+    const after = change(before)
+    setData(after)
+    if (remote && op) run(op(remote, before, after))
+  }
+
+  const settingsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  /* ----------------------------- local mode ----------------------------- */
+  useEffect(() => {
+    if (remote) return
     if (skipWrite.current) {
       skipWrite.current = false
       return
@@ -133,10 +237,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch {
       setStorageWarning('Changes could not be saved in this browser (storage full or blocked). Download a backup from Settings now.')
     }
-  }, [data])
+  }, [data, remote])
 
   // keep several open tabs in sync instead of overwriting each other
   useEffect(() => {
+    if (remote) return
     const onStorage = (e: StorageEvent) => {
       if (e.key !== KEY || !e.newValue) return
       try {
@@ -149,7 +254,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
-  }, [])
+  }, [remote])
 
   // roll "today" over at midnight / when the tab becomes visible again
   useEffect(() => {
@@ -168,34 +273,58 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   )
   const summaryFor = useCallback((id: string) => summaries.find((s) => s.customer.id === id), [summaries])
 
+  const replace = (d: Data) => commit(() => d, (r) => r.replaceAll(d))
+
   const store: Store = {
     data,
+    mode: remote ? 'cloud' : 'local',
+    cloud: cloud ? { role: cloud.role, email: cloud.email, signOut: cloud.signOut } : null,
+    remote,
+    loading,
+    saving,
     storageWarning,
+    reload,
     asOf,
     summaries,
     summaryFor,
-    upsertCustomer: (c) => setData((d) => ({ ...d, customers: upsert(d.customers, c) })),
+    upsertCustomer: (c) => commit((d) => ({ ...d, customers: upsert(d.customers, c) }), (r) => r.upsertCustomer(c)),
     deleteCustomer: (id) =>
-      setData((d) => ({
-        ...d,
-        customers: d.customers.filter((c) => c.id !== id),
-        orders: d.orders.filter((o) => o.customerId !== id),
-        payments: d.payments.filter((p) => p.customerId !== id),
-      })),
-    upsertOrder: (o) => setData((d) => ({ ...d, orders: upsert(d.orders, o) })),
+      commit(
+        (d) => ({
+          ...d,
+          customers: d.customers.filter((c) => c.id !== id),
+          orders: d.orders.filter((o) => o.customerId !== id),
+          payments: d.payments.filter((p) => p.customerId !== id),
+        }),
+        (r) => r.deleteCustomer(id),
+      ),
+    upsertOrder: (o) => commit((d) => ({ ...d, orders: upsert(d.orders, o) }), (r) => r.upsertOrder(o)),
     deleteOrder: (id) =>
-      setData((d) => ({
-        ...d,
-        orders: d.orders.filter((o) => o.id !== id),
-        // free up any payment allocated to this order (becomes customer credit)
-        payments: d.payments.map((p) => ({ ...p, allocations: p.allocations.filter((a) => a.orderId !== id) })),
-      })),
-    upsertPayment: (p) => setData((d) => ({ ...d, payments: upsert(d.payments, p) })),
-    deletePayment: (id) => setData((d) => ({ ...d, payments: d.payments.filter((p) => p.id !== id) })),
-    updateSettings: (s) => setData((d) => ({ ...d, settings: { ...d.settings, ...s } })),
-    replaceAll: (d) => setData(normalizeData(d)),
-    resetDemo: () => setData(buildSeed()),
-    clearAll: () => setData((d) => ({ customers: [], orders: [], payments: [], settings: d.settings })),
+      commit(
+        (d) => ({
+          ...d,
+          orders: d.orders.filter((o) => o.id !== id),
+          // free up any payment allocated to this order (becomes customer credit)
+          payments: d.payments.map((p) => (p.allocations.some((a) => a.orderId === id) ? { ...p, allocations: p.allocations.filter((a) => a.orderId !== id) } : p)),
+        }),
+        (r, before, after) => {
+          const changed = after.payments.filter((p) => before.payments.find((b) => b.id === p.id) !== p)
+          return r.deleteOrder(id, changed)
+        },
+      ),
+    upsertPayment: (p) => commit((d) => ({ ...d, payments: upsert(d.payments, p) }), (r) => r.upsertPayment(p)),
+    deletePayment: (id) => commit((d) => ({ ...d, payments: d.payments.filter((p) => p.id !== id) }), (r) => r.deletePayment(id)),
+    updateSettings: (s) => {
+      commit((d) => ({ ...d, settings: { ...d.settings, ...s } }))
+      if (remote) {
+        // typing in a settings field shouldn't send a request per keystroke
+        clearTimeout(settingsTimer.current)
+        settingsTimer.current = setTimeout(() => run(remote.saveSettings(dataRef.current.settings)), 600)
+      }
+    },
+    replaceAll: (d) => replace(normalizeData(d)),
+    resetDemo: () => replace(buildSeed()),
+    clearAll: () => replace({ ...EMPTY, settings: dataRef.current.settings }),
   }
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>

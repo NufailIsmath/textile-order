@@ -1,0 +1,168 @@
+import { expect, test, type Page } from '@playwright/test'
+import path from 'node:path'
+import { FakeSupabase } from './fake-supabase'
+
+const SHOTS = path.resolve(process.cwd(), 'screenshots')
+test.use({ deviceScaleFactor: 2 })
+
+const OWNER = { email: 'owner@example.com', password: 'owner-pass' }
+const STAFF = { email: 'staff@example.com', password: 'staff-pass' }
+const STRANGER = { email: 'stranger@example.com', password: 'stranger-pass' }
+
+let fake: FakeSupabase
+
+test.beforeEach(async ({ page }) => {
+  fake = new FakeSupabase({ users: [OWNER, STAFF, STRANGER], members: [{ email: OWNER.email, role: 'owner' }] })
+  await fake.install(page)
+  page.on('dialog', (d) => d.accept()) // confirm() prompts
+})
+
+async function signIn(page: Page, u: { email: string; password: string }) {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await page.getByLabel('Email').fill(u.email)
+  await page.getByLabel('Password').fill(u.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+}
+
+const saved = (page: Page) => expect(page.getByTestId('sync-status').first()).toHaveText('Saved to cloud', { timeout: 10_000 })
+
+test('owner signs in, loads demo data, creates records — all saved to the cloud database', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await page.screenshot({ path: path.join(SHOTS, '10-cloud-sign-in.png') })
+
+  // wrong password
+  await page.getByLabel('Email').fill(OWNER.email)
+  await page.getByLabel('Password').fill('nope-nope')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Wrong email or password.')
+
+  await page.getByLabel('Password').fill(OWNER.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText('Welcome! Add your first customer')).toBeVisible()
+  await expect(page.getByTestId('account-box').first()).toContainText(OWNER.email)
+  await expect(page.getByTestId('account-box').first()).toContainText('owner')
+
+  // load demo data → written to the database
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: 'Load demo data' }).click()
+  await saved(page)
+  expect(fake.tables.customers).toHaveLength(10)
+  expect(fake.tables.orders.length).toBeGreaterThan(20)
+  expect(fake.tables.payments.length).toBeGreaterThan(10)
+  expect(fake.tables.customers[0]).toHaveProperty('credit_limit')
+
+  // create a customer through the UI
+  await page.goto('/#/customers')
+  await page.getByRole('button', { name: '+ New customer' }).click()
+  const dlg = page.getByRole('dialog')
+  await dlg.getByLabel('Customer / business name').fill('Cloud Fabrics')
+  await dlg.getByLabel(/Maximum purchase limit/).fill('50000')
+  await dlg.getByLabel('Grace period (days)').fill('10')
+  await dlg.getByRole('button', { name: 'Create customer' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Cloud Fabrics')
+  await saved(page)
+  const row = fake.tables.customers.find((c) => c.name === 'Cloud Fabrics')
+  expect(row).toMatchObject({ credit_limit: 50000, grace_period_days: 10 })
+
+  // record a payment for a demo customer → breakdown stored as jsonb
+  await page.goto('/#/payments')
+  await page.getByRole('button', { name: 'Record payment' }).click()
+  const pd = page.getByRole('dialog')
+  await pd.getByLabel('Customer').selectOption({ label: 'Royal Weave Boutique' })
+  await pd.getByLabel(/Amount received/).fill('10000')
+  await pd.getByRole('button', { name: 'Record payment' }).click()
+  await expect(pd).toBeHidden()
+  await saved(page)
+  const pay = fake.tables.payments.find((p) => p.amount === 10000)
+  expect(pay).toBeTruthy()
+  expect((pay!.allocations as { amount: number }[]).reduce((s, a) => s + a.amount, 0)).toBe(10000)
+
+  // team: owner adds a staff member
+  await page.goto('/#/settings')
+  await page.getByLabel('Email address').fill(STAFF.email)
+  await page.getByRole('button', { name: 'Add to team' }).click()
+  await expect(page.getByRole('cell', { name: STAFF.email })).toBeVisible()
+  expect(fake.tables.members.map((m) => m.email)).toContain(STAFF.email)
+  await page.screenshot({ path: path.join(SHOTS, '11-cloud-team-settings.png'), fullPage: true })
+
+  // reload: session persists and data comes back from the database
+  await page.reload()
+  await page.goto('/#/customers')
+  await expect(page.getByTestId('customer-row')).toHaveCount(11)
+  await page.screenshot({ path: path.join(SHOTS, '12-cloud-customers.png'), fullPage: true })
+
+  // sign out
+  await page.getByRole('button', { name: 'Sign out' }).first().click()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+})
+
+test('changes made on another device appear; failed saves are reported and rolled back', async ({ page }) => {
+  await signIn(page, OWNER)
+  await expect(page.getByText('Welcome! Add your first customer')).toBeVisible()
+
+  // another device inserts a customer directly in the database
+  fake.tables.customers.push({
+    id: '11111111-1111-4111-8111-111111111111', name: 'Added Elsewhere', contact_person: '', phone: '', email: '', address: '',
+    credit_limit: 1000, grace_period_days: 7, notes: '', created_at: '2026-11-01',
+  })
+  // the app refreshes when the tab becomes visible again (and on realtime events)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await page.goto('/#/customers')
+  await expect(page.getByTestId('customer-row').filter({ hasText: 'Added Elsewhere' })).toBeVisible()
+
+  // simulate a server error on the next customer save
+  fake.failNext.customers = 1
+  await page.getByRole('button', { name: '+ New customer' }).click()
+  const dlg = page.getByRole('dialog')
+  await dlg.getByLabel('Customer / business name').fill('Will Fail Ltd')
+  await dlg.getByRole('button', { name: 'Create customer' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not save your last change' })).toBeVisible()
+  await expect(page.getByTestId('sync-status').first()).toHaveText('Not saved')
+  // after reload from the cloud the unsaved record is gone
+  await page.goto('/#/customers')
+  await expect(page.getByTestId('customer-row').filter({ hasText: 'Will Fail Ltd' })).toHaveCount(0)
+  expect(fake.tables.customers.find((c) => c.name === 'Will Fail Ltd')).toBeUndefined()
+})
+
+test('people not on the team are blocked; staff cannot wipe data', async ({ page }) => {
+  await signIn(page, STRANGER)
+  await expect(page.getByRole('heading', { name: 'No access yet' })).toBeVisible()
+  await expect(page.getByText(STRANGER.email)).toBeVisible()
+  await page.screenshot({ path: path.join(SHOTS, '13-cloud-no-access.png') })
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+
+  fake.tables.members.push({ email: STAFF.email, role: 'staff' })
+  await signIn(page, STAFF)
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  await page.goto('/#/settings')
+  await expect(page.getByText('Only the owner can restore, load demo data or clear data.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Clear all data' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Add to team' })).toHaveCount(0)
+  await expect(page.getByRole('cell', { name: OWNER.email })).toBeVisible()
+})
+
+test('owner can upload data saved in this browser before switching to the cloud', async ({ page }) => {
+  // pretend this browser was used in local mode before
+  await page.goto('/')
+  await page.evaluate(() => {
+    const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    localStorage.setItem(
+      'textile-ledger:v1',
+      JSON.stringify({
+        customers: [{ id, name: 'Old Local Customer', contactPerson: '', phone: '', email: '', address: '', creditLimit: 5000, gracePeriodDays: 15, notes: '', createdAt: '2026-10-01' }],
+        orders: [], payments: [], settings: { businessName: 'My Shop', currency: 'LKR', limitBasis: 'outstanding', warningThreshold: 80 },
+      }),
+    )
+  })
+  await signIn(page, OWNER)
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  await page.goto('/#/settings')
+  await expect(page.getByTestId('upload-local')).toContainText('1 customers')
+  await page.getByRole('button', { name: 'Upload browser data to cloud' }).click()
+  await saved(page)
+  expect(fake.tables.customers.map((c) => c.name)).toEqual(['Old Local Customer'])
+  expect(fake.tables.settings[0]).toMatchObject({ data: { businessName: 'My Shop' } })
+})

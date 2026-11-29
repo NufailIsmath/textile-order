@@ -19,7 +19,7 @@ const NAV: { to: string; label: string; icon: ReactNode }[] = [
 
 export default function Layout() {
   const [open, setOpen] = useState(false)
-  const { data, summaries, storageWarning } = useStore()
+  const { data, summaries, storageWarning, mode, cloud, saving, loading } = useStore()
   const loc = useLocation()
   const alerts = summaries.filter((s) => s.limitStatus === 'exceeded' || s.overdueOrders > 0).length
   useEffect(() => {
@@ -62,6 +62,28 @@ export default function Layout() {
     </div>
   )
 
+  const account =
+    mode === 'cloud' && cloud ? (
+      <div className="mt-auto border-t border-slate-800 px-4 py-4" data-testid="account-box">
+        <div className="flex items-center gap-2.5">
+          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-indigo-500/20 text-xs font-bold uppercase text-indigo-200">{cloud.email.slice(0, 1)}</div>
+          <div className="min-w-0 flex-1 leading-tight">
+            <p className="truncate text-xs font-medium text-white" title={cloud.email}>{cloud.email}</p>
+            <p className="text-[11px] capitalize text-slate-400">{cloud.role}</p>
+          </div>
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-[11px] text-slate-400" role="status" data-testid="sync-status">
+            <span className={cx('h-2 w-2 rounded-full', saving > 0 ? 'animate-pulse bg-amber-400' : storageWarning ? 'bg-red-500' : 'bg-emerald-500')} aria-hidden />
+            {saving > 0 ? 'Saving…' : storageWarning ? 'Not saved' : 'Saved to cloud'}
+          </span>
+          <button onClick={cloud.signOut} className="rounded-md px-2 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer">Sign out</button>
+        </div>
+      </div>
+    ) : (
+      <p className="mt-auto px-6 py-4 text-[11px] text-slate-500">Data is saved in this browser. Back it up from Settings.</p>
+    )
+
   return (
     <ToastProvider>
     <div className="min-h-full lg:pl-64">
@@ -69,7 +91,7 @@ export default function Layout() {
       <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-slate-900 lg:flex">
         {brand}
         {nav}
-        <p className="mt-auto px-6 py-4 text-[11px] text-slate-500">Data is saved in this browser. Back it up from Settings.</p>
+        {account}
       </aside>
 
       {/* mobile top bar */}
@@ -93,18 +115,23 @@ export default function Layout() {
               <svg viewBox="0 0 20 20" className="h-5 w-5" fill="currentColor" aria-hidden><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" /></svg>
             </button>
             {brand}{nav}
-            <p className="mt-auto px-6 py-4 text-[11px] text-slate-500">Data is saved in this browser. Back it up from Settings.</p>
+            {account}
           </aside>
         </div>
       )}
 
       <main key={loc.pathname} className="print-full mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         {storageWarning && (
-
           <div role="alert" className="no-print mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-300">{storageWarning}</div>
-
         )}
-        <Outlet />
+        {loading ? (
+          <div className="flex items-center justify-center gap-3 py-24 text-sm text-slate-500" role="status">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
+            Loading your data…
+          </div>
+        ) : (
+          <Outlet />
+        )}
       </main>
     </div>
     </ToastProvider>
