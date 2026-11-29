@@ -419,3 +419,67 @@ test('grace period exceeded is shown in red for orders and customers, and clears
   await expect(page.getByTestId('grace-alert')).toHaveCount(0)
   await expect(page.locator('[data-order-status="Overdue"]')).toHaveCount(0)
 })
+
+test('navigation: full-height sidebar, Ctrl+K search, collapse, mobile bottom bar', async ({ page, browser, baseURL }) => {
+  // sidebar column fills the whole page, even on long pages
+  const sidebar = page.getByTestId('sidebar')
+  const [sideH, docH] = await page.evaluate(() => [
+    document.querySelector('[data-testid="sidebar"]')!.getBoundingClientRect().height,
+    document.documentElement.scrollHeight,
+  ])
+  expect(sideH).toBeGreaterThanOrEqual(docH - 1)
+  expect(await isRedBackground(sidebar)).toBe(false)
+  // nav badges: customers needing attention + orders past grace period
+  await expect(sidebar.getByRole('link', { name: /Customers/ })).toContainText('6')
+  await expect(sidebar.getByRole('link', { name: /Orders/ })).toContainText('9')
+  await shot(page, '01-dashboard.png')
+
+  // Ctrl+K search → jump to a customer
+  await page.keyboard.press('Control+k')
+  const pal = page.getByRole('dialog', { name: 'Search' })
+  await expect(pal).toBeVisible()
+  await pal.getByRole('combobox').fill('heritage')
+  await expect(pal.getByRole('option').first()).toContainText('Heritage Sarees')
+  await shot(page, '14-search.png')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Heritage Sarees')
+
+  // search actions: new customer
+  await page.keyboard.press('Control+k')
+  await pal.getByRole('combobox').fill('new customer')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'New customer' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // quick new order from sidebar
+  await sidebar.getByRole('button', { name: 'Quick new order' }).click()
+  await expect(page.getByRole('dialog', { name: 'New order' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // collapse to icons; remembered after reload
+  await sidebar.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect(sidebar.getByRole('link', { name: 'Reports' })).toBeVisible()
+  const w = (await sidebar.boundingBox())!.width
+  expect(w).toBeLessThan(100)
+  await go(page, '/')
+  await shot(page, '15-sidebar-collapsed.png')
+  await page.reload()
+  expect((await page.getByTestId('sidebar').boundingBox())!.width).toBeLessThan(100)
+  await page.getByTestId('sidebar').getByRole('button', { name: 'Expand sidebar' }).click()
+  expect((await page.getByTestId('sidebar').boundingBox())!.width).toBeGreaterThan(200)
+
+  // mobile: bottom tab bar navigates
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, baseURL })
+  const m = await ctx.newPage()
+  await m.goto('/#/')
+  const tabs = m.getByRole('navigation', { name: 'Quick navigation' })
+  await expect(tabs).toBeVisible()
+  await expect(m.getByTestId('sidebar')).toBeHidden()
+  await m.screenshot({ path: path.join(SHOTS, '16-mobile-dashboard.png') })
+  await tabs.getByRole('link', { name: /Payments/ }).click()
+  await expect(m.getByRole('heading', { level: 1 })).toHaveText('Payments')
+  await m.getByRole('button', { name: 'Open menu' }).click()
+  await expect(m.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Settings' })).toBeVisible()
+  await m.screenshot({ path: path.join(SHOTS, '17-mobile-menu.png') })
+  await ctx.close()
+})

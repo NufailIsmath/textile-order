@@ -79,15 +79,23 @@ export default function Dashboard() {
                 return (
                   <li key={s.customer.id}>
                     <Link to={`/customers/${s.customer.id}`} className={cx('row-link block border-l-4 px-4 py-3', red ? 'border-l-red-600 bg-red-50' : s.limitStatus === 'warning' ? 'border-l-amber-400' : 'border-l-transparent')}>
-                      <div className="flex items-center justify-between gap-3">
-                        <span className={cx('flex min-w-0 items-center gap-1.5 truncate font-medium', red ? 'text-red-700' : 'text-slate-900')}>{red && <StatusIcon status="exceeded" className="h-4 w-4" />}{s.customer.name}</span>
-                        <span className="flex shrink-0 flex-wrap justify-end gap-1"><LimitBadge status={s.limitStatus} /><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /></span>
+                      <div className="flex items-start justify-between gap-3">
+                        <span className={cx('flex min-w-0 items-center gap-1.5 font-semibold', red ? 'text-red-700' : 'text-slate-900')}>
+                          {red && <StatusIcon status="exceeded" className="h-4 w-4 shrink-0" />}
+                          <span className="truncate">{s.customer.name}</span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className={cx('block tabular text-sm font-semibold', red ? 'text-red-700' : 'text-slate-900')}>{money(s.outstanding)}</span>
+                          <span className="block text-[11px] text-slate-500">outstanding</span>
+                        </span>
                       </div>
+                      <div className="mt-2 flex flex-wrap gap-1"><LimitBadge status={s.limitStatus} /><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /></div>
                       <div className="mt-2"><UsageMeter pct={s.usagePct} status={s.limitStatus} /></div>
-                      <div className="mt-1.5 flex justify-between text-xs text-slate-600">
-                        <span>Outstanding <strong className={cx('tabular', red ? 'text-red-700' : 'text-slate-900')}>{money(s.outstanding)}</strong></span>
-                        {s.overdueAmount > 0 && <span className="font-medium text-red-700">{money(s.overdueAmount)} grace period exceeded</span>}
-                      </div>
+                      {s.overdueAmount > 0 && (
+                        <p className="mt-1.5 text-xs font-medium text-red-700">
+                          {money(s.overdueAmount)} unpaid past grace period · oldest {s.oldestOverdueDays}d late
+                        </p>
+                      )}
                     </Link>
                   </li>
                 )

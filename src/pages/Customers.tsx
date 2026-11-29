@@ -1,5 +1,5 @@
-import { useState, type KeyboardEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { CustomerForm } from '../components/forms'
 import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, PageHeader, Select, StatusIcon, Table, Td, Th, UsageMeter, cx } from '../components/ui'
 import { formatDate } from '../lib/dates'
@@ -16,7 +16,14 @@ export default function Customers() {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [sort, setSort] = useState<Sort>('name')
-  const [open, setOpen] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const [open, setOpen] = useState(() => params.get('new') === '1')
+  useEffect(() => {
+    if (params.get('new') === '1') {
+      setOpen(true)
+      setParams({}, { replace: true })
+    }
+  }, [params, setParams])
 
   const rows = summaries
     .filter((s) => {
