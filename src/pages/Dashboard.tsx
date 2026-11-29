@@ -95,15 +95,24 @@ export default function Dashboard() {
             </ul>
             <div className="hidden md:block">
             <Table>
-              <thead><tr><Th>Customer</Th><Th>Limit usage</Th><Th right>Outstanding</Th><Th right>Grace exceeded</Th><Th>Status</Th></tr></thead>
+              <thead><tr><Th>Customer</Th><Th>Limit usage</Th><Th right>Outstanding</Th><Th>Status</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {attention.map((s) => (
                   <tr key={s.customer.id} tabIndex={0} onClick={() => nav(`/customers/${s.customer.id}`)} onKeyDown={(e) => e.key === 'Enter' && nav(`/customers/${s.customer.id}`)} className={cx('row-link cursor-pointer hover:bg-slate-50', s.limitStatus === 'exceeded' ? 'row-red' : s.limitStatus === 'warning' && 'row-warning')}>
                     <Td className={cx('font-medium', s.limitStatus === 'exceeded' ? 'text-red-700' : 'text-slate-900')}><span className="flex items-center gap-1.5">{s.limitStatus === 'exceeded' && <StatusIcon status="exceeded" className="h-4 w-4" />}{s.customer.name}</span></Td>
                     <Td><UsageMeter compact pct={s.usagePct} status={s.limitStatus} /></Td>
                     <Td right className={s.limitStatus === 'exceeded' ? 'font-semibold text-red-700' : ''}>{money(s.outstanding)}</Td>
-                    <Td right className={s.overdueAmount > 0 ? 'text-red-600' : 'text-slate-400'}>{s.overdueAmount > 0 ? money(s.overdueAmount) : '—'}</Td>
-                    <Td><div className="flex flex-wrap gap-1"><LimitBadge status={s.limitStatus} /><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /></div></Td>
+                    <Td>
+                      <div className="flex flex-col items-start gap-1">
+                        <LimitBadge status={s.limitStatus} />
+                        {s.overdueOrders > 0 && (
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} />
+                            <span className="tabular text-xs font-medium text-red-700">{money(s.overdueAmount)} · {s.oldestOverdueDays}d late</span>
+                          </span>
+                        )}
+                      </div>
+                    </Td>
                   </tr>
                 ))}
               </tbody>

@@ -4,7 +4,7 @@ import { uid } from './id'
 import type { Customer, Data, Order, Payment, PaymentMethod, Settings } from './types'
 
 export const DEFAULT_SETTINGS: Settings = {
-  businessName: 'Textile Ledger',
+  businessName: 'VFashion',
   currency: 'LKR',
   limitBasis: 'outstanding',
   warningThreshold: 80,

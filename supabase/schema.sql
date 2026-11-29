@@ -1,4 +1,4 @@
--- Textile Ledger — Supabase schema
+-- VFashion — Supabase schema
 -- Run this once in your Supabase project: Dashboard → SQL Editor → New query → paste → Run.
 -- Then add yourself as the owner (last statement at the bottom).
 

@@ -1,4 +1,4 @@
-# Textile Ledger — Customer Orders & Payments
+# VFashion — Customer Orders & Payments
 
 A web app for tracking each customer's orders, payments, credit limit and grace period, with reports.
 

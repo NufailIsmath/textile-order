@@ -59,7 +59,9 @@ export function normalizeData(input: unknown): Data {
       notes: str(p.notes),
       allocations: (Array.isArray(p.allocations) ? p.allocations : []).filter((a) => a && orderIds.has(a.orderId) && num(a.amount) > 0).map((a) => ({ orderId: a.orderId, amount: num(a.amount) })),
     }))
-  return { customers, orders, payments, settings: { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) } }
+  const settings = { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) }
+  if (settings.businessName === 'Textile Ledger') settings.businessName = DEFAULT_SETTINGS.businessName // old default name
+  return { customers, orders, payments, settings }
 }
 
 /** Set when stored data could not be read; the raw copy is preserved under this key. */

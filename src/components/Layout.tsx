@@ -52,9 +52,7 @@ export default function Layout() {
   )
   const brand = (
     <div className="flex items-center gap-2.5 px-6 py-5">
-      <div className="grid h-9 w-9 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white shadow">
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2}><path d="M4 6c4 0 4 4 8 4s4-4 8-4M4 12c4 0 4 4 8 4s4-4 8-4M4 18c4 0 4-2 8-2" strokeLinecap="round" /></svg>
-      </div>
+      <img src="./vfashion-logo.jpg" alt="VFashion logo" className="h-10 w-10 shrink-0 rounded-lg ring-1 ring-slate-700" />
       <div className="leading-tight">
         <p className="text-sm font-bold text-white">{data.settings.businessName}</p>
         <p className="text-[11px] text-slate-400">Orders & payments</p>
