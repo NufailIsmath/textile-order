@@ -236,3 +236,8 @@ export function allocateHistory(orders: Order[], payments: Payment[]): Payment[]
   }
   return done
 }
+
+/** Order numbers starting with this mark an old balance brought forward when the customer was added. */
+export const OPENING_PREFIX = 'OB-'
+export const OPENING_PRODUCT = 'Opening balance (brought forward)'
+export const isOpeningOrder = (o: Pick<Order, 'orderNo'>) => o.orderNo.startsWith(OPENING_PREFIX)

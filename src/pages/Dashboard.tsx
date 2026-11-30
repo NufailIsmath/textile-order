@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, StatusIcon, Table, Td, Th, UsageMeter, cx } from '../components/ui'
+import { Button, Card, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, StatusIcon, Table, Td, Th, UsageMeter, cx, OrderNo } from '../components/ui'
 import { agingFor, AGING_LABELS, round2, type AgingBucket, compareUsageDesc } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -185,7 +185,7 @@ export default function Dashboard() {
             <tbody className="divide-y divide-slate-100">
               {overdueOrders.map((o) => (
                 <tr key={o.order.id} tabIndex={0} className="row-link cursor-pointer hover:bg-slate-50" onClick={() => nav(`/customers/${o.customer.id}`)} onKeyDown={(e) => e.key === 'Enter' && nav(`/customers/${o.customer.id}`)}>
-                  <Td className="font-medium">{o.order.orderNo}</Td>
+                  <Td className="font-medium"><OrderNo orderNo={o.order.orderNo} /></Td>
                   <Td>{o.customer.name}</Td>
                   <Td>{formatDate(o.order.dueDate)}</Td>
                   <Td right className="font-medium text-red-600">{money(o.balance)}</Td>

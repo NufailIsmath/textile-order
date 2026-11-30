@@ -260,6 +260,9 @@ test('creating a customer with orders and payments saves them in order to the cl
   await page.getByRole('button', { name: '+ New customer' }).first().click()
   const dlg = page.getByRole('dialog', { name: 'New customer' })
   await dlg.getByLabel('Customer / business name').fill('Cloud History Co')
+  await dlg.getByRole('radio', { name: 'Customer owes me' }).click()
+  await dlg.getByLabel(/Amount they owe/).fill('2500')
+  await dlg.getByRole('button', { name: /Add detailed past orders and payments/ }).click()
   await dlg.getByRole('button', { name: '+ Add order' }).click()
   await dlg.getByLabel('Order 1 product 1').fill('Cotton')
   await dlg.getByLabel('Order 1 quantity 1').fill('10')
@@ -272,8 +275,11 @@ test('creating a customer with orders and payments saves them in order to the cl
   const cust = fake.tables.customers.find((c) => c.name === 'Cloud History Co')!
   expect(cust.managed_by).toBe(OWNER.email)
   const ord = fake.tables.orders.filter((o) => o.customer_id === cust.id)
-  expect(ord).toHaveLength(1)
+  expect(ord).toHaveLength(2)
+  const ob = ord.find((o) => String(o.order_no).startsWith('OB-'))!
+  const normal = ord.find((o) => !String(o.order_no).startsWith('OB-'))!
   const pay = fake.tables.payments.filter((p) => p.customer_id === cust.id)
   expect(pay).toHaveLength(1)
-  expect(pay[0].allocations).toEqual([{ orderId: ord[0].id, amount: 4000 }])
+  // both dated today: the old balance (due soonest) is paid first, the rest goes to the order
+  expect(pay[0].allocations).toEqual([{ orderId: ob.id, amount: 2500 }, { orderId: normal.id, amount: 1500 }])
 })

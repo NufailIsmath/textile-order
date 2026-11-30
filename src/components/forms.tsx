@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { allocateHistory, autoAllocate, limitStatusFor, lineTotal, orderTotal, projectedUsage, round2 } from '../lib/calc'
+import { OPENING_PREFIX, OPENING_PRODUCT, allocateHistory, autoAllocate, limitStatusFor, lineTotal, orderTotal, projectedUsage, round2 } from '../lib/calc'
 import { addDays, formatDate, today } from '../lib/dates'
 import { uid } from '../lib/id'
 import { memberName } from '../lib/scope'
@@ -27,6 +27,7 @@ function CustomerOptions() {
 
 type DraftOrder = { id: string; date: string; dueDate: string; dueTouched: boolean; items: OrderItem[] }
 type DraftPayment = { id: string; date: string; amount: number; method: PaymentMethod; reference: string }
+type Opening = { kind: 'none' | 'owes' | 'credit'; amount: number; asOf: string; dueDate: string; dueTouched: boolean }
 const newDraftItem = (): OrderItem => ({ id: uid(), product: '', quantity: NaN, unit: 'm', rate: NaN })
 
 export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: Customer; onSaved?: (c: Customer) => void }) {
@@ -54,6 +55,15 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
   const [payments, setPayments] = useState<DraftPayment[]>([])
   const isNew = !initial
   const grace = Number.isFinite(c.gracePeriodDays) && c.gracePeriodDays >= 0 ? c.gracePeriodDays : 0
+  const [opening, setOpening] = useState<Opening>(() => ({ kind: 'none', amount: NaN, asOf: today(), dueDate: addDays(today(), 30), dueTouched: false }))
+  const [showHistory, setShowHistory] = useState(false)
+  const patchOpening = (patch: Partial<Opening>) =>
+    setOpening((o) => {
+      const next = { ...o, ...patch }
+      if (patch.asOf && !next.dueTouched) next.dueDate = addDays(patch.asOf, grace)
+      return next
+    })
+  const openingAmount = opening.kind !== 'none' && opening.amount > 0 ? round2(opening.amount) : 0
 
   const set = <K extends keyof Customer>(k: K, v: Customer[K]) => {
     setC((p) => ({ ...p, [k]: v }))
@@ -61,6 +71,7 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
     if (k === 'gracePeriodDays') {
       const g = Number.isFinite(v as number) && (v as number) >= 0 ? (v as number) : 0
       setOrders((os) => os.map((o) => (o.dueTouched ? o : { ...o, dueDate: addDays(o.date, g) })))
+      setOpening((o) => (o.dueTouched ? o : { ...o, dueDate: addDays(o.asOf, g) }))
     }
   }
 
@@ -84,8 +95,8 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
   const patchPayment = (id: string, patch: Partial<DraftPayment>) => setPayments((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)))
 
   const orderTotalOf = (o: DraftOrder) => round2(o.items.reduce((sum, i) => sum + lineTotal(i.quantity, i.rate), 0))
-  const ordersTotal = round2(orders.reduce((sum, o) => sum + orderTotalOf(o), 0))
-  const paidTotal = round2(payments.reduce((sum, p) => sum + (p.amount > 0 ? p.amount : 0), 0))
+  const ordersTotal = round2(orders.reduce((sum, o) => sum + orderTotalOf(o), 0) + (opening.kind === 'owes' ? openingAmount : 0))
+  const paidTotal = round2(payments.reduce((sum, p) => sum + (p.amount > 0 ? p.amount : 0), 0) + (opening.kind === 'credit' ? openingAmount : 0))
   const outstanding = round2(ordersTotal - paidTotal)
   const limitValue = data.settings.limitBasis === 'outstanding' ? Math.max(0, outstanding) : ordersTotal
   const startStatus = limitStatusFor(limitValue, c.creditLimit || 0, data.settings.warningThreshold)
@@ -100,6 +111,7 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
         ? 'A due date is before its order date'
         : '',
     payments: payments.some((p) => !(p.amount > 0)) ? 'Each payment needs an amount above 0' : '',
+    opening: opening.kind === 'none' ? '' : !(opening.amount > 0) ? 'Enter the old balance amount' : opening.kind === 'owes' && opening.dueDate < opening.asOf ? 'Due date cannot be before the “as of” date' : '',
   }
   const valid = !Object.values(errors).some(Boolean)
 
@@ -107,9 +119,25 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
     setTouched(true)
     if (!valid) return
     const saved = { ...c, name: c.name.trim() }
-    if (isNew && (orders.length || payments.length)) {
+    if (isNew && (orders.length || payments.length || openingAmount > 0)) {
       let n = data.orders.reduce((m, x) => Math.max(m, Number(x.orderNo.replace(/\D/g, '')) || 0), 1000)
-      const realOrders: Order[] = [...orders]
+      const openingOrders: Order[] =
+        opening.kind === 'owes' && openingAmount > 0
+          ? [{
+              id: uid(),
+              orderNo: `${OPENING_PREFIX}${++n}`,
+              customerId: saved.id,
+              date: opening.asOf,
+              dueDate: opening.dueDate,
+              items: [{ id: uid(), product: OPENING_PRODUCT, quantity: 1, unit: 'pcs', rate: openingAmount }],
+              notes: 'Old balance entered when the customer was added',
+            }]
+          : []
+      const openingPayments: Payment[] =
+        opening.kind === 'credit' && openingAmount > 0
+          ? [{ id: uid(), customerId: saved.id, date: opening.asOf, amount: openingAmount, method: 'Other', reference: 'Opening credit', notes: 'Advance / credit the customer already had when added', allocations: [] }]
+          : []
+      const realOrders: Order[] = [...openingOrders, ...[...orders]
         .sort((a, b) => a.date.localeCompare(b.date))
         .map((o) => ({
           id: o.id,
@@ -119,13 +147,19 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
           dueDate: o.dueDate,
           items: o.items.map((i) => ({ ...i, product: i.product.trim() })),
           notes: '',
-        }))
-      const realPayments = allocateHistory(
-        realOrders,
-        payments.map((p) => ({ id: p.id, customerId: saved.id, date: p.date, amount: round2(p.amount), method: p.method, reference: p.reference.trim(), notes: '', allocations: [] })),
-      )
+        }))]
+      const realPayments = allocateHistory(realOrders, [
+        ...openingPayments,
+        ...payments.map((p) => ({ id: p.id, customerId: saved.id, date: p.date, amount: round2(p.amount), method: p.method, reference: p.reference.trim(), notes: '', allocations: [] })),
+      ])
       createCustomerWithHistory(saved, realOrders, realPayments)
-      toast(`Customer ${saved.name} added with ${realOrders.length} order${realOrders.length === 1 ? '' : 's'} and ${realPayments.length} payment${realPayments.length === 1 ? '' : 's'}`)
+      const parts = [
+        opening.kind === 'owes' && openingAmount > 0 && `old balance ${money(openingAmount)}`,
+        opening.kind === 'credit' && openingAmount > 0 && `credit ${money(openingAmount)}`,
+        orders.length > 0 && `${orders.length} order${orders.length === 1 ? '' : 's'}`,
+        payments.length > 0 && `${payments.length} payment${payments.length === 1 ? '' : 's'}`,
+      ].filter(Boolean)
+      toast(`Customer ${saved.name} added with ${parts.join(', ')}`)
     } else {
       upsertCustomer(saved)
       toast(initial ? `Saved changes to ${saved.name}` : `Customer ${saved.name} added`)
@@ -193,6 +227,51 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
 
         {isNew && (
           <>
+            {/* --------------------------- Old balance --------------------------- */}
+            <section className="sm:col-span-2 space-y-3 border-t border-slate-100 pt-4" data-testid="opening-balance">
+              {sectionTitle('Old balance', 'Starting with an existing customer? Enter what they owe today instead of every past order.', 0)}
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="Old balance">
+                {([
+                  ['none', 'No old balance'],
+                  ['owes', 'Customer owes me'],
+                  ['credit', 'Customer has credit'],
+                ] as const).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={opening.kind === k}
+                    onClick={() => patchOpening({ kind: k })}
+                    className={cx('rounded-lg px-2 py-2 text-xs font-semibold sm:text-sm cursor-pointer', opening.kind === k ? (k === 'owes' ? 'bg-white text-red-700 shadow-sm' : k === 'credit' ? 'bg-white text-emerald-700 shadow-sm' : 'bg-white text-slate-900 shadow-sm') : 'text-slate-600')}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {opening.kind !== 'none' && (
+                <div className={cx('grid grid-cols-2 gap-2 rounded-xl p-3 ring-1', opening.kind === 'owes' ? 'bg-red-50/50 ring-red-100' : 'bg-emerald-50/50 ring-emerald-100')}>
+                  <Field label={opening.kind === 'owes' ? `Amount they owe (${data.settings.currency})` : `Credit amount (${data.settings.currency})`} className="col-span-2" hint={openingAmount > 0 ? money(openingAmount) : undefined}>
+                    {(id) => <Input id={id} type="number" inputMode="decimal" min={0} step="any" value={Number.isNaN(opening.amount) ? '' : opening.amount} onChange={(e) => patchOpening({ amount: e.target.valueAsNumber })} />}
+                  </Field>
+                  <Field label="Balance as of">{(id) => <Input id={id} type="date" value={opening.asOf} onChange={(e) => e.target.value && patchOpening({ asOf: e.target.value })} />}</Field>
+                  {opening.kind === 'owes' ? (
+                    <Field label="Old balance due" hint={opening.dueTouched ? undefined : `+${grace} days grace`}>
+                      {(id) => <Input id={id} type="date" value={opening.dueDate} onChange={(e) => e.target.value && patchOpening({ dueDate: e.target.value, dueTouched: true })} />}
+                    </Field>
+                  ) : (
+                    <p className="self-end pb-2 text-xs text-emerald-800">Used up automatically by their next orders.</p>
+                  )}
+                </div>
+              )}
+              {touched && errors.opening && <p className="text-xs text-red-600">{errors.opening}</p>}
+              {!showHistory && (
+                <button type="button" onClick={() => setShowHistory(true)} className="text-sm font-medium text-indigo-600 hover:underline cursor-pointer">
+                  + Add detailed past orders and payments instead (optional)
+                </button>
+              )}
+            </section>
+
+            {showHistory && (<>
             {/* ------------------------------ Orders ------------------------------ */}
             <section className="sm:col-span-2 space-y-3 border-t border-slate-100 pt-4" data-testid="opening-orders">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -262,8 +341,9 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
               ))}
               {touched && errors.payments && <p className="text-xs text-red-600">{errors.payments}</p>}
             </section>
+            </>)}
 
-            {(orders.length > 0 || payments.length > 0) && (
+            {(orders.length > 0 || payments.length > 0 || openingAmount > 0) && (
               <div
                 data-testid="opening-summary"
                 data-limit-status={startStatus}

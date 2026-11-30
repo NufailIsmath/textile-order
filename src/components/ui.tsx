@@ -346,3 +346,14 @@ export function ConfirmButton({ onConfirm, children, message, ...rest }: { onCon
 export function CardList({ children, className }: { children: ReactNode; className?: string }) {
   return <ul className={cx('divide-y divide-slate-100 md:hidden', className)}>{children}</ul>
 }
+
+/** Order number, with an "Opening balance" tag for old balances brought forward. */
+export function OrderNo({ orderNo, className }: { orderNo: string; className?: string }) {
+  const opening = orderNo.startsWith('OB-')
+  return (
+    <span className={cx('inline-flex flex-wrap items-center gap-1.5', className)}>
+      {orderNo}
+      {opening && <span data-testid="opening-tag" className="rounded bg-violet-50 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-violet-700 ring-1 ring-inset ring-violet-200">Opening balance</span>}
+    </span>
+  )
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, OrderStatusBadge, PageHeader, StatusIcon, Table, Tabs, Td, Th, UsageMeter, cx, CardList } from '../components/ui'
+import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, OrderStatusBadge, PageHeader, StatusIcon, Table, Tabs, Td, Th, UsageMeter, cx, CardList, OrderNo } from '../components/ui'
 import { agingFor, AGING_LABELS, round2, type AgingBucket, compareUsageDesc } from '../lib/calc'
 import { downloadCSV } from '../lib/csv'
 import { addDays, formatDate } from '../lib/dates'
@@ -202,7 +202,7 @@ export default function Reports() {
                 <li key={o.order.id} className="border-l-4 border-l-red-600 bg-red-50/60 px-4 py-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-semibold text-slate-900">{o.order.orderNo}</p>
+                      <p className="font-semibold text-slate-900"><OrderNo orderNo={o.order.orderNo} /></p>
                       <p className={cx('truncate text-sm', s.limitStatus === 'exceeded' ? 'font-medium text-red-700' : 'text-slate-600')}>{s.customer.name}</p>
                     </div>
                     <p className="tabular shrink-0 font-semibold text-red-700">{money(o.balance)}</p>
@@ -220,7 +220,7 @@ export default function Reports() {
               <tbody className="divide-y divide-slate-100">
                 {overdueRows.map(({ o, s }) => (
                   <tr key={o.order.id}>
-                    <Td className="font-medium">{o.order.orderNo}</Td>
+                    <Td className="font-medium"><OrderNo orderNo={o.order.orderNo} /></Td>
                     <Td className={cx(s.limitStatus === 'exceeded' && 'font-medium text-red-700')}>{s.customer.name}</Td>
                     <Td>{formatDate(o.order.date)}</Td>
                     <Td className="text-red-600">{formatDate(o.order.dueDate)}</Td>

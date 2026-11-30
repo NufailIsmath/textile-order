@@ -498,6 +498,7 @@ test('new customer with past orders and payments, each with its own date', async
   await dlg.getByLabel('Customer / business name').fill('History Textiles')
   await dlg.getByLabel(/Maximum purchase limit/).fill('100000')
   await dlg.getByLabel('Grace period (days)').fill('20')
+  await dlg.getByRole('button', { name: /Add detailed past orders and payments/ }).click()
 
   // order 1: 60 days ago → past its 20-day grace
   await dlg.getByRole('button', { name: '+ Add order' }).click()
@@ -554,6 +555,7 @@ test('new customer with past orders and payments, each with its own date', async
   await page.getByRole('button', { name: '+ New customer' }).click()
   await dlg.getByLabel('Customer / business name').fill('Big Starter')
   await dlg.getByLabel(/Maximum purchase limit/).fill('10000')
+  await dlg.getByRole('button', { name: /Add detailed past orders and payments/ }).click()
   await dlg.getByRole('button', { name: '+ Add order' }).click()
   await dlg.getByLabel('Order 1 product 1').fill('Denim')
   await dlg.getByLabel('Order 1 quantity 1').fill('20')
@@ -564,4 +566,81 @@ test('new customer with past orders and payments, each with its own date', async
   await dlg.getByRole('button', { name: '+ Add payment' }).click()
   await dlg.getByRole('button', { name: 'Create customer' }).click()
   await expect(dlg.getByText('Each payment needs an amount above 0')).toBeVisible()
+})
+
+test('fast-track: new customer with an old balance, then normal orders and payments', async ({ page }) => {
+  const day = (offset: number) => {
+    const d = new Date()
+    d.setDate(d.getDate() + offset)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  await go(page, '/customers')
+  await page.getByRole('button', { name: '+ New customer' }).click()
+  const dlg = page.getByRole('dialog', { name: 'New customer' })
+  await dlg.getByLabel('Customer / business name').fill('Old Balance Traders')
+  await dlg.getByLabel(/Maximum purchase limit/).fill('200000')
+  await dlg.getByLabel('Grace period (days)').fill('30')
+  // detailed sections are tucked away by default
+  await expect(dlg.getByRole('button', { name: '+ Add order' })).toHaveCount(0)
+
+  await dlg.getByRole('radio', { name: 'Customer owes me' }).click()
+  await dlg.getByLabel(/Amount they owe/).fill('75000')
+  await dlg.getByLabel('Balance as of').fill(day(-45))
+  await expect(dlg.getByLabel('Old balance due')).toHaveValue(day(-15)) // as-of + 30-day grace
+  await expect(dlg.getByTestId('opening-summary')).toContainText('75,000')
+  await shot(page, '28-new-customer-old-balance.png')
+  await dlg.getByRole('button', { name: 'Create customer' }).click()
+
+  // the old balance is past its grace period → red, labelled as opening balance
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Old Balance Traders')
+  await expect(page.getByTestId('grace-alert')).toContainText('75,000')
+  await expect(page.locator('tbody').getByTestId('opening-tag')).toHaveCount(1)
+
+  // afterwards: a normal new order…
+  await page.getByRole('button', { name: '+ New order' }).first().click()
+  const od = page.getByRole('dialog', { name: 'New order' })
+  await od.getByLabel('Product 1').fill('Cotton poplin')
+  await od.getByLabel('Quantity 1').fill('50')
+  await od.getByLabel('Rate 1').fill('600')
+  await od.getByRole('button', { name: /Create order|Save anyway/ }).click()
+  await expect(od).toBeHidden()
+
+  // …and a payment, which goes to the old balance first (oldest due)
+  await page.getByRole('button', { name: 'Record payment' }).first().click()
+  const pd = page.getByRole('dialog', { name: 'Record payment' })
+  await pd.getByLabel(/Amount received/).fill('80000')
+  const obRow = pd.getByTestId('allocation-table').locator('tr').filter({ hasText: 'OB-' })
+  await expect(obRow.getByRole('spinbutton')).toHaveValue('75000')
+  await pd.getByRole('button', { name: 'Record payment' }).click()
+  await expect(pd).toBeHidden()
+  await expect(page.getByTestId('grace-alert')).toHaveCount(0)
+  await page.getByRole('tab', { name: /Statement/ }).click()
+  await expect(page.locator('tbody')).toContainText('Opening balance')
+  await shot(page, '29-old-balance-statement.png')
+
+  // credit variant: advance is used up by the next order
+  await go(page, '/customers')
+  await page.getByRole('button', { name: '+ New customer' }).click()
+  await dlg.getByLabel('Customer / business name').fill('Credit Customer')
+  await dlg.getByRole('radio', { name: 'Customer has credit' }).click()
+  await dlg.getByLabel(/Credit amount/).fill('5000')
+  await expect(dlg.getByTestId('opening-summary')).toContainText('Advance')
+  await dlg.getByRole('button', { name: 'Create customer' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Credit Customer')
+  await page.getByRole('button', { name: '+ New order' }).first().click()
+  await od.getByLabel('Product 1').fill('Denim')
+  await od.getByLabel('Quantity 1').fill('8')
+  await od.getByLabel('Rate 1').fill('1000')
+  await od.getByRole('button', { name: 'Create order' }).click()
+  await expect(od).toBeHidden()
+  // 8,000 order − 5,000 credit = 3,000 left
+  await expect(page.locator('tbody tr').filter({ hasText: 'ORD-' })).toContainText('3,000')
+
+  // validation
+  await go(page, '/customers')
+  await page.getByRole('button', { name: '+ New customer' }).click()
+  await dlg.getByLabel('Customer / business name').fill('Missing Amount')
+  await dlg.getByRole('radio', { name: 'Customer owes me' }).click()
+  await dlg.getByRole('button', { name: 'Create customer' }).click()
+  await expect(dlg.getByText('Enter the old balance amount')).toBeVisible()
 })

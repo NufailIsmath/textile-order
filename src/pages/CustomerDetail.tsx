@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CustomerForm, OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, ConfirmButton, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Tabs, Td, Th, UsageMeter, cx, useToast, CardList } from '../components/ui'
+import { Button, Card, ConfirmButton, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Tabs, Td, Th, UsageMeter, cx, useToast, CardList, OrderNo } from '../components/ui'
 import { allocatedTotal, ledger, unallocated } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { memberName } from '../lib/scope'
@@ -137,7 +137,7 @@ export default function CustomerDetail() {
                   <li key={o.order.id} data-testid="order-card" className={cx('border-l-4 px-4 py-3', o.status === 'Overdue' ? 'border-l-red-600 bg-red-50/60' : o.status === 'Paid' ? 'border-l-emerald-500' : 'border-l-transparent')}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-semibold text-slate-900">{o.order.orderNo}</p>
+                        <p className="font-semibold text-slate-900"><OrderNo orderNo={o.order.orderNo} /></p>
                         <p className="text-xs text-slate-500">{formatDate(o.order.date)} · due <span className={cx(o.status === 'Overdue' && 'font-medium text-red-700')}>{formatDate(o.order.dueDate)}</span></p>
                       </div>
                       <div className="shrink-0 text-right">
@@ -188,7 +188,7 @@ export default function CustomerDetail() {
                             <svg viewBox="0 0 20 20" className={cx('h-4 w-4 transition-transform', isOpen && 'rotate-90')} fill="currentColor"><path d="M7.2 14.8a.75.75 0 0 1 0-1.06L10.94 10 7.2 6.27a.75.75 0 1 1 1.06-1.06l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0Z" /></svg>
                           </button>
                         </Td>
-                        <Td className="font-medium">{o.order.orderNo}</Td>
+                        <Td className="font-medium"><OrderNo orderNo={o.order.orderNo} /></Td>
                         <Td>{formatDate(o.order.date)}</Td>
                         <Td className={o.status === 'Overdue' ? 'text-red-600' : ''}>{formatDate(o.order.dueDate)}</Td>
                         <Td right>{money(o.total)}</Td>
@@ -319,7 +319,7 @@ export default function CustomerDetail() {
                   <li key={r.id} className={cx('flex items-center justify-between gap-3 px-4 py-3', hot && 'bg-red-50/60')}>
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-900">
-                        <span className={cx('mr-1.5 rounded px-1.5 py-0.5 text-[11px] font-medium', r.kind === 'Order' ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700')}>{r.kind}</span>
+                        <span className={cx('mr-1.5 rounded px-1.5 py-0.5 text-[11px] font-medium', r.ref.startsWith('OB-') ? 'bg-violet-50 text-violet-700' : r.kind === 'Order' ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700')}>{r.ref.startsWith('OB-') ? 'Opening balance' : r.ref.startsWith('Other · Opening credit') ? 'Opening credit' : r.kind}</span>
                         {r.kind === 'Order' ? `+ ${money(r.debit)}` : `− ${money(r.credit)}`}
                       </p>
                       <p className="mt-0.5 truncate text-xs text-slate-500">{formatDate(r.date)} · {r.ref}</p>
@@ -339,7 +339,7 @@ export default function CustomerDetail() {
                 {ledger(s).map((r) => (
                   <tr key={r.id} className={cx(r.balance > 0 && r.balance >= c.creditLimit && data.settings.limitBasis === 'outstanding' && 'bg-red-50/60')}>
                     <Td>{formatDate(r.date)}</Td>
-                    <Td><span className={cx('rounded px-1.5 py-0.5 text-xs font-medium', r.kind === 'Order' ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700')}>{r.kind}</span></Td>
+                    <Td><span className={cx('rounded px-1.5 py-0.5 text-xs font-medium', r.ref.startsWith('OB-') ? 'bg-violet-50 text-violet-700' : r.kind === 'Order' ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700')}>{r.ref.startsWith('OB-') ? 'Opening balance' : r.ref.startsWith('Other · Opening credit') ? 'Opening credit' : r.kind}</span></Td>
                     <Td>{r.ref}</Td>
                     <Td right>{r.debit ? money(r.debit) : ''}</Td>
                     <Td right className="text-emerald-700">{r.credit ? money(r.credit) : ''}</Td>

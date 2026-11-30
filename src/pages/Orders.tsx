@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, EmptyState, Input, OrderStatusBadge, PageHeader, Select, StatusIcon, Table, Td, Th, cx, STATUS_LABEL, CardList } from '../components/ui'
+import { Button, Card, EmptyState, Input, OrderStatusBadge, PageHeader, Select, StatusIcon, Table, Td, Th, cx, STATUS_LABEL, CardList, OrderNo } from '../components/ui'
 import { round2, type OrderStatus } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -51,7 +51,7 @@ export default function Orders() {
               <li key={o.order.id} data-testid="order-card" className={cx('border-l-4 px-4 py-3', o.status === 'Overdue' ? 'border-l-red-600 bg-red-50/60' : o.status === 'Paid' ? 'border-l-emerald-500' : 'border-l-transparent')}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-semibold text-slate-900">{o.order.orderNo}</p>
+                    <p className="font-semibold text-slate-900"><OrderNo orderNo={o.order.orderNo} /></p>
                     <Link to={`/customers/${o.customer.id}`} className={cx('block truncate text-sm', o.limitStatus === 'exceeded' ? 'font-medium text-red-700' : 'text-indigo-700')}>{o.customer.name}</Link>
                   </div>
                   <div className="shrink-0 text-right">
@@ -78,7 +78,7 @@ export default function Orders() {
             <tbody className="divide-y divide-slate-100">
               {rows.map((o) => (
                 <tr key={o.order.id} className={cx('hover:bg-slate-50', o.status === 'Overdue' && 'bg-red-50/40')}>
-                  <Td className="font-medium">{o.order.orderNo}</Td>
+                  <Td className="font-medium"><OrderNo orderNo={o.order.orderNo} /></Td>
                   <Td><Link to={`/customers/${o.customer.id}`} className={cx('inline-flex items-center gap-1 hover:underline', o.limitStatus === 'exceeded' ? 'font-medium text-red-700' : 'text-indigo-700')} title={o.limitStatus === 'exceeded' ? 'Customer is over their maximum limit' : undefined}>{o.limitStatus === 'exceeded' && <StatusIcon status="exceeded" />}{o.customer.name}</Link></Td>
                   <Td className="max-w-[220px] truncate text-slate-500" >{o.order.items.map((i) => i.product).join(', ')}</Td>
                   <Td>{formatDate(o.order.date)}</Td>
