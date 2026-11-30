@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { autoAllocate, lineTotal, orderTotal, projectedUsage, round2 } from '../lib/calc'
+import { allocateHistory, autoAllocate, limitStatusFor, lineTotal, orderTotal, projectedUsage, round2 } from '../lib/calc'
 import { addDays, formatDate, today } from '../lib/dates'
 import { uid } from '../lib/id'
 import { memberName } from '../lib/scope'
@@ -25,8 +25,12 @@ function CustomerOptions() {
 
 /* ---------------------------------- Customer --------------------------------- */
 
+type DraftOrder = { id: string; date: string; dueDate: string; dueTouched: boolean; items: OrderItem[] }
+type DraftPayment = { id: string; date: string; amount: number; method: PaymentMethod; reference: string }
+const newDraftItem = (): OrderItem => ({ id: uid(), product: '', quantity: NaN, unit: 'm', rate: NaN })
+
 export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: Customer; onSaved?: (c: Customer) => void }) {
-  const { upsertCustomer, data, mode, me, members } = useStore()
+  const { upsertCustomer, createCustomerWithHistory, data, mode, me, members } = useStore()
   const money = useMoney()
   const toast = useToast()
   const [c, setC] = useState<Customer>(
@@ -46,31 +50,111 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
       },
   )
   const [touched, setTouched] = useState(false)
-  const set = <K extends keyof Customer>(k: K, v: Customer[K]) => setC((p) => ({ ...p, [k]: v }))
+  const [orders, setOrders] = useState<DraftOrder[]>([])
+  const [payments, setPayments] = useState<DraftPayment[]>([])
+  const isNew = !initial
+  const grace = Number.isFinite(c.gracePeriodDays) && c.gracePeriodDays >= 0 ? c.gracePeriodDays : 0
+
+  const set = <K extends keyof Customer>(k: K, v: Customer[K]) => {
+    setC((p) => ({ ...p, [k]: v }))
+    // keep auto due dates in step with the grace period
+    if (k === 'gracePeriodDays') {
+      const g = Number.isFinite(v as number) && (v as number) >= 0 ? (v as number) : 0
+      setOrders((os) => os.map((o) => (o.dueTouched ? o : { ...o, dueDate: addDays(o.date, g) })))
+    }
+  }
+
+  /* ----------------------------- drafts helpers ----------------------------- */
+  const addOrder = () => {
+    const date = today()
+    setOrders((os) => [...os, { id: uid(), date, dueDate: addDays(date, grace), dueTouched: false, items: [newDraftItem()] }])
+  }
+  const patchOrder = (id: string, patch: Partial<DraftOrder>) =>
+    setOrders((os) =>
+      os.map((o) => {
+        if (o.id !== id) return o
+        const next = { ...o, ...patch }
+        if (patch.date && !next.dueTouched) next.dueDate = addDays(patch.date, grace)
+        return next
+      }),
+    )
+  const patchItem = (oid: string, iid: string, patch: Partial<OrderItem>) =>
+    setOrders((os) => os.map((o) => (o.id === oid ? { ...o, items: o.items.map((i) => (i.id === iid ? { ...i, ...patch } : i)) } : o)))
+  const addPayment = () => setPayments((ps) => [...ps, { id: uid(), date: today(), amount: NaN, method: 'Cash', reference: '' }])
+  const patchPayment = (id: string, patch: Partial<DraftPayment>) => setPayments((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)))
+
+  const orderTotalOf = (o: DraftOrder) => round2(o.items.reduce((sum, i) => sum + lineTotal(i.quantity, i.rate), 0))
+  const ordersTotal = round2(orders.reduce((sum, o) => sum + orderTotalOf(o), 0))
+  const paidTotal = round2(payments.reduce((sum, p) => sum + (p.amount > 0 ? p.amount : 0), 0))
+  const outstanding = round2(ordersTotal - paidTotal)
+  const limitValue = data.settings.limitBasis === 'outstanding' ? Math.max(0, outstanding) : ordersTotal
+  const startStatus = limitStatusFor(limitValue, c.creditLimit || 0, data.settings.warningThreshold)
+
   const errors = {
     name: !c.name.trim() ? 'Customer name is required' : data.customers.some((x) => x.id !== c.id && x.name.trim().toLowerCase() === c.name.trim().toLowerCase()) ? 'A customer with this name already exists' : '',
     creditLimit: !(c.creditLimit >= 0) ? 'Enter a valid limit' : '',
     gracePeriodDays: !(c.gracePeriodDays >= 0) || !Number.isInteger(c.gracePeriodDays) ? 'Enter whole days (0 or more)' : '',
+    orders: orders.some((o) => o.items.some((i) => !i.product.trim() || !(i.quantity > 0) || !(i.rate >= 0)))
+      ? 'Each order line needs a product, a quantity above 0 and a rate'
+      : orders.some((o) => o.dueDate < o.date)
+        ? 'A due date is before its order date'
+        : '',
+    payments: payments.some((p) => !(p.amount > 0)) ? 'Each payment needs an amount above 0' : '',
   }
   const valid = !Object.values(errors).some(Boolean)
+
   const save = () => {
     setTouched(true)
     if (!valid) return
     const saved = { ...c, name: c.name.trim() }
-    upsertCustomer(saved)
-    toast(initial ? `Saved changes to ${saved.name}` : `Customer ${saved.name} added`)
+    if (isNew && (orders.length || payments.length)) {
+      let n = data.orders.reduce((m, x) => Math.max(m, Number(x.orderNo.replace(/\D/g, '')) || 0), 1000)
+      const realOrders: Order[] = [...orders]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((o) => ({
+          id: o.id,
+          orderNo: `ORD-${++n}`,
+          customerId: saved.id,
+          date: o.date,
+          dueDate: o.dueDate,
+          items: o.items.map((i) => ({ ...i, product: i.product.trim() })),
+          notes: '',
+        }))
+      const realPayments = allocateHistory(
+        realOrders,
+        payments.map((p) => ({ id: p.id, customerId: saved.id, date: p.date, amount: round2(p.amount), method: p.method, reference: p.reference.trim(), notes: '', allocations: [] })),
+      )
+      createCustomerWithHistory(saved, realOrders, realPayments)
+      toast(`Customer ${saved.name} added with ${realOrders.length} order${realOrders.length === 1 ? '' : 's'} and ${realPayments.length} payment${realPayments.length === 1 ? '' : 's'}`)
+    } else {
+      upsertCustomer(saved)
+      toast(initial ? `Saved changes to ${saved.name}` : `Customer ${saved.name} added`)
+    }
     onSaved?.(saved)
     onClose()
   }
+
+  const sectionTitle = (title: string, sub: string, count: number) => (
+    <div>
+      <p className="text-sm font-semibold text-slate-900">
+        {title} {count > 0 && <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">{count}</span>}
+      </p>
+      <p className="text-xs text-slate-500">{sub}</p>
+    </div>
+  )
+
   return (
     <Modal
       open={open}
       onClose={onClose}
+      wide={isNew}
       title={initial ? 'Edit customer' : 'New customer'}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={save}>{initial ? 'Save changes' : 'Create customer'}</Button>
+          <Button onClick={save} variant={isNew && startStatus === 'exceeded' && ordersTotal > 0 ? 'danger' : 'primary'}>
+            {initial ? 'Save changes' : 'Create customer'}
+          </Button>
         </>
       }
     >
@@ -106,6 +190,102 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
           </Field>
         )}
         <Field label="Notes" className="sm:col-span-2">{(id) => <Textarea id={id} value={c.notes} onChange={(e) => set('notes', e.target.value)} />}</Field>
+
+        {isNew && (
+          <>
+            {/* ------------------------------ Orders ------------------------------ */}
+            <section className="sm:col-span-2 space-y-3 border-t border-slate-100 pt-4" data-testid="opening-orders">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {sectionTitle('Orders', 'Optional — add orders this customer already has, with their dates', orders.length)}
+                <Button size="sm" variant="secondary" onClick={addOrder}>+ Add order</Button>
+              </div>
+              {orders.map((o, oi) => (
+                <div key={o.id} className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200" data-testid="draft-order">
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Order {oi + 1}</p>
+                    <button type="button" className="rounded px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 cursor-pointer" onClick={() => setOrders((os) => os.filter((x) => x.id !== o.id))}>Remove</button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="Order date">{(id) => <Input id={id} type="date" value={o.date} onChange={(e) => e.target.value && patchOrder(o.id, { date: e.target.value })} />}</Field>
+                    <Field label="Payment due" hint={o.dueTouched ? undefined : `+${grace} days grace`}>
+                      {(id) => <Input id={id} type="date" value={o.dueDate} onChange={(e) => e.target.value && patchOrder(o.id, { dueDate: e.target.value, dueTouched: true })} />}
+                    </Field>
+                  </div>
+                  <div className="mt-2 space-y-2">
+                    {o.items.map((i, ii) => (
+                      <div key={i.id} className="grid grid-cols-12 gap-2">
+                        <Input aria-label={`Order ${oi + 1} product ${ii + 1}`} className="col-span-12 sm:col-span-5" placeholder="Product / fabric" value={i.product} onChange={(e) => patchItem(o.id, i.id, { product: e.target.value })} />
+                        <Input aria-label={`Order ${oi + 1} quantity ${ii + 1}`} className="col-span-4 sm:col-span-2" type="number" inputMode="decimal" min={0} step="any" placeholder="Qty" value={Number.isNaN(i.quantity) ? '' : i.quantity} onChange={(e) => patchItem(o.id, i.id, { quantity: e.target.valueAsNumber })} />
+                        <Select aria-label={`Order ${oi + 1} unit ${ii + 1}`} className="col-span-3 sm:col-span-2" value={i.unit} onChange={(e) => patchItem(o.id, i.id, { unit: e.target.value })}>
+                          {['m', 'yd', 'kg', 'pcs', 'roll'].map((u) => <option key={u}>{u}</option>)}
+                        </Select>
+                        <Input aria-label={`Order ${oi + 1} rate ${ii + 1}`} className="col-span-5 sm:col-span-3" type="number" inputMode="decimal" min={0} step="any" placeholder="Rate" value={Number.isNaN(i.rate) ? '' : i.rate} onChange={(e) => patchItem(o.id, i.id, { rate: e.target.valueAsNumber })} />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex items-center justify-between">
+                    <button type="button" className="text-xs font-medium text-indigo-600 hover:underline cursor-pointer" onClick={() => setOrders((os) => os.map((x) => (x.id === o.id ? { ...x, items: [...x.items, newDraftItem()] } : x)))}>+ Add line</button>
+                    <span className="text-sm">Total <strong className="tabular">{money(orderTotalOf(o))}</strong></span>
+                  </div>
+                </div>
+              ))}
+              {touched && errors.orders && <p className="text-xs text-red-600">{errors.orders}</p>}
+            </section>
+
+            {/* ----------------------------- Payments ----------------------------- */}
+            <section className="sm:col-span-2 space-y-3 border-t border-slate-100 pt-4" data-testid="opening-payments">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {sectionTitle('Payments received', 'Optional — each payment is applied to the oldest open orders on its date', payments.length)}
+                <Button size="sm" variant="secondary" onClick={addPayment}>+ Add payment</Button>
+              </div>
+              {payments.map((p, pi) => (
+                <div key={p.id} className="rounded-xl bg-emerald-50/50 p-3 ring-1 ring-emerald-100" data-testid="draft-payment">
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Payment {pi + 1}</p>
+                    <button type="button" className="rounded px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 cursor-pointer" onClick={() => setPayments((ps) => ps.filter((x) => x.id !== p.id))}>Remove</button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="Payment date">{(id) => <Input id={id} type="date" value={p.date} onChange={(e) => e.target.value && patchPayment(p.id, { date: e.target.value })} />}</Field>
+                    <Field label={`Amount (${data.settings.currency})`}>
+                      {(id) => <Input id={id} type="number" inputMode="decimal" min={0} step="any" value={Number.isNaN(p.amount) ? '' : p.amount} onChange={(e) => patchPayment(p.id, { amount: e.target.valueAsNumber })} />}
+                    </Field>
+                    <Field label="Method">
+                      {(id) => (
+                        <Select id={id} value={p.method} onChange={(e) => patchPayment(p.id, { method: e.target.value as PaymentMethod })}>
+                          {PAYMENT_METHODS.map((m) => <option key={m}>{m}</option>)}
+                        </Select>
+                      )}
+                    </Field>
+                    <Field label="Reference">{(id) => <Input id={id} value={p.reference} placeholder="Cheque / txn no." onChange={(e) => patchPayment(p.id, { reference: e.target.value })} />}</Field>
+                  </div>
+                </div>
+              ))}
+              {touched && errors.payments && <p className="text-xs text-red-600">{errors.payments}</p>}
+            </section>
+
+            {(orders.length > 0 || payments.length > 0) && (
+              <div
+                data-testid="opening-summary"
+                data-limit-status={startStatus}
+                className={cx('sm:col-span-2 rounded-xl p-4 text-sm ring-1', startStatus === 'exceeded' ? 'bg-red-50 text-red-900 ring-red-200' : startStatus === 'warning' ? 'bg-amber-50 text-amber-900 ring-amber-200' : 'bg-slate-50 text-slate-800 ring-slate-200')}
+              >
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div><p className="text-xs opacity-70">Ordered</p><p className="tabular font-semibold">{money(ordersTotal)}</p></div>
+                  <div><p className="text-xs opacity-70">Paid</p><p className="tabular font-semibold text-emerald-700">{money(paidTotal)}</p></div>
+                  <div><p className="text-xs opacity-70">{outstanding < 0 ? 'Advance' : 'Outstanding'}</p><p className="tabular font-semibold">{money(Math.abs(outstanding))}</p></div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-current/10 pt-3">
+                  <span>
+                    {startStatus === 'exceeded'
+                      ? `This customer will start over their limit by ${money(round2(limitValue - (c.creditLimit || 0)))}.`
+                      : `Starts at ${c.creditLimit > 0 ? Math.round((limitValue / c.creditLimit) * 100) : 0}% of their limit.`}
+                  </span>
+                  <LimitBadge status={startStatus} />
+                </div>
+              </div>
+            )}
+          </>
+        )}
         <button type="submit" hidden />
       </form>
     </Modal>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   agingFor,
   allocatedTotal,
+  allocateHistory,
   autoAllocate,
   ledger,
   limitStatusFor,
@@ -514,5 +515,29 @@ describe('advance credit is applied to open orders (review fixes)', () => {
     const o = order({ items: [1, 2, 3].map((n) => ({ id: `l${n}`, product: 'x', quantity: 3, unit: 'm', rate: 0.335 })) })
     expect(orderTotal(o)).toBe(3.03)
     expect(round2(1.005)).toBe(1.01)
+  })
+})
+
+describe('allocateHistory (opening orders & payments)', () => {
+  it('applies each payment to orders existing on its date, oldest due first, leftovers become advance', () => {
+    const o1 = order({ id: 'h1', date: '2026-01-01', dueDate: '2026-01-31', total: 30_000 })
+    const o2 = order({ id: 'h2', date: '2026-02-01', dueDate: '2026-03-03', total: 20_000 })
+    const pays = allocateHistory([o1, o2], [
+      payment({ id: 'hp2', date: '2026-02-15', amount: 25_000 }),
+      payment({ id: 'hp1', date: '2026-01-10', amount: 10_000 }), // before o2 existed
+    ])
+    const byId = Object.fromEntries(pays.map((p) => [p.id, p]))
+    expect(byId.hp1.allocations).toEqual([{ orderId: 'h1', amount: 10_000 }])
+    expect(byId.hp2.allocations).toEqual([{ orderId: 'h1', amount: 20_000 }, { orderId: 'h2', amount: 5_000 }])
+    const s = summarizeCustomer(cust(), { orders: [o1, o2], payments: pays }, S, AS_OF)
+    expect(s.outstanding).toBe(15_000)
+    expect(s.orders.find((v) => v.order.id === 'h1')!.status).toBe('Paid')
+  })
+  it('a payment dated before any order stays as an advance and is credited later', () => {
+    const o = order({ id: 'h3', date: '2026-02-01', dueDate: '2026-02-10', total: 10_000 })
+    const [p] = allocateHistory([o], [payment({ date: '2026-01-05', amount: 4_000 })])
+    expect(p.allocations).toEqual([])
+    const s = summarizeCustomer(cust(), { orders: [o], payments: [p] }, S, AS_OF)
+    expect(s.orders[0].balance).toBe(6_000)
   })
 })

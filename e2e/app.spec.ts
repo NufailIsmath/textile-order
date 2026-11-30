@@ -485,3 +485,83 @@ test('navigation: full-height sidebar, Ctrl+K search, collapse, mobile bottom ba
   await m.screenshot({ path: path.join(SHOTS, '17-mobile-menu.png') })
   await ctx.close()
 })
+
+test('new customer with past orders and payments, each with its own date', async ({ page }) => {
+  const day = (offset: number) => {
+    const d = new Date()
+    d.setDate(d.getDate() + offset)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  await go(page, '/customers')
+  await page.getByRole('button', { name: '+ New customer' }).click()
+  const dlg = page.getByRole('dialog', { name: 'New customer' })
+  await dlg.getByLabel('Customer / business name').fill('History Textiles')
+  await dlg.getByLabel(/Maximum purchase limit/).fill('100000')
+  await dlg.getByLabel('Grace period (days)').fill('20')
+
+  // order 1: 60 days ago → past its 20-day grace
+  await dlg.getByRole('button', { name: '+ Add order' }).click()
+  const o1 = dlg.getByTestId('draft-order').nth(0)
+  await o1.getByLabel('Order date').fill(day(-60))
+  await expect(o1.getByLabel('Payment due')).toHaveValue(day(-40))
+  await o1.getByLabel('Order 1 product 1').fill('Cotton poplin')
+  await o1.getByLabel('Order 1 quantity 1').fill('100')
+  await o1.getByLabel('Order 1 rate 1').fill('500')
+  // order 2: 5 days ago → still in grace, two lines
+  await dlg.getByRole('button', { name: '+ Add order' }).click()
+  const o2 = dlg.getByTestId('draft-order').nth(1)
+  await o2.getByLabel('Order date').fill(day(-5))
+  await o2.getByLabel('Order 2 product 1').fill('Silk satin')
+  await o2.getByLabel('Order 2 quantity 1').fill('20')
+  await o2.getByLabel('Order 2 rate 1').fill('2000')
+  await o2.getByRole('button', { name: '+ Add line' }).click()
+  await o2.getByLabel('Order 2 product 2').fill('Linen blend')
+  await o2.getByLabel('Order 2 quantity 2').fill('10')
+  await o2.getByLabel('Order 2 rate 2').fill('1000')
+
+  // payment 30 days ago, 30,000 → applied to order 1 (only order existing then)
+  await dlg.getByRole('button', { name: '+ Add payment' }).click()
+  const p1 = dlg.getByTestId('draft-payment').nth(0)
+  await p1.getByLabel('Payment date').fill(day(-30))
+  await p1.getByLabel(/Amount/).fill('30000')
+  await p1.getByLabel('Method').selectOption('Cheque')
+  await p1.getByLabel('Reference').fill('CHQ-1')
+
+  const summary = dlg.getByTestId('opening-summary')
+  await expect(summary).toContainText('100,000') // 50k + 50k ordered
+  await expect(summary).toContainText('30,000')
+  await expect(summary).toContainText('70,000')
+  await expect(summary).toHaveAttribute('data-limit-status', 'ok')
+  await shot(page, '26-new-customer-with-history.png')
+
+  await dlg.getByRole('button', { name: 'Create customer' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('History Textiles')
+
+  // order 1: 50k - 30k = 20k left, past grace → red
+  await expect(page.getByTestId('grace-alert')).toContainText('1 order is past the 20-day grace period')
+  await expect(page.getByTestId('grace-alert')).toContainText('20,000')
+  const rows = page.locator('tbody tr')
+  await expect(rows.filter({ hasText: 'Grace period exceeded' })).toHaveCount(1)
+  await expect(rows.filter({ hasText: 'In grace period' })).toHaveCount(1)
+  // payment breakdown
+  await page.getByRole('tab', { name: /Payments/ }).click()
+  await expect(page.locator('tbody')).toContainText('CHQ-1')
+  await expect(page.locator('tbody')).toContainText('30,000')
+  await shot(page, '27-customer-created-with-history.png')
+
+  // starting over the limit is flagged before saving
+  await go(page, '/customers')
+  await page.getByRole('button', { name: '+ New customer' }).click()
+  await dlg.getByLabel('Customer / business name').fill('Big Starter')
+  await dlg.getByLabel(/Maximum purchase limit/).fill('10000')
+  await dlg.getByRole('button', { name: '+ Add order' }).click()
+  await dlg.getByLabel('Order 1 product 1').fill('Denim')
+  await dlg.getByLabel('Order 1 quantity 1').fill('20')
+  await dlg.getByLabel('Order 1 rate 1').fill('1000')
+  await expect(dlg.getByTestId('opening-summary')).toHaveAttribute('data-limit-status', 'exceeded')
+  await expect(dlg.getByTestId('opening-summary')).toContainText('over their limit by')
+  // validation: payment without amount
+  await dlg.getByRole('button', { name: '+ Add payment' }).click()
+  await dlg.getByRole('button', { name: 'Create customer' }).click()
+  await expect(dlg.getByText('Each payment needs an amount above 0')).toBeVisible()
+})

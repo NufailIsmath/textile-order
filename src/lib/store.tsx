@@ -127,6 +127,8 @@ interface Store {
   summaries: CustomerSummary[]
   summaryFor: (customerId: string) => CustomerSummary | undefined
   upsertCustomer: (c: Customer) => void
+  /** Create a customer together with their past orders and payments (saved in that order). */
+  createCustomerWithHistory: (c: Customer, orders: Order[], payments: Payment[]) => void
   deleteCustomer: (id: string) => void
   upsertOrder: (o: Order) => void
   deleteOrder: (id: string) => void
@@ -368,6 +370,18 @@ export function StoreProvider({ children, cloud }: { children: ReactNode; cloud?
       const isNew = !dataRef.current.customers.some((x) => x.id === input.id)
       const c = remote && isNew && input.managedBy === undefined ? { ...input, managedBy: me } : input
       commit((d) => ({ ...d, customers: upsert(d.customers, c) }), (r) => r.upsertCustomer(c))
+    },
+    createCustomerWithHistory: (input, orders, payments) => {
+      const c = remote && input.managedBy === undefined ? { ...input, managedBy: me } : input
+      commit(
+        (d) => ({ ...d, customers: upsert(d.customers, c), orders: [...d.orders, ...orders], payments: [...d.payments, ...payments] }),
+        async (r) => {
+          // the customer must exist before its orders, and orders before payments that reference them
+          await r.upsertCustomer(c)
+          for (const o of orders) await r.upsertOrder(o)
+          for (const p of payments) await r.upsertPayment(p)
+        },
+      )
     },
     deleteCustomer: (id) =>
       commit(

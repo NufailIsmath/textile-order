@@ -137,6 +137,11 @@ export class FakeSupabase {
       const list = Array.isArray(body) ? body : [body]
       const upsert = /resolution=merge-duplicates/.test(req.headers()['prefer'] ?? '')
       const pk = PK[table]
+      // foreign keys (like the real database): orders/payments need their customer first
+      if (table === 'orders' || table === 'payments') {
+        const missing = list.find((item) => !this.tables.customers.some((c) => c.id === item.customer_id))
+        if (missing) return this.json(route, 409, { code: '23503', message: `insert or update on table "${table}" violates foreign key constraint` })
+      }
       for (const item of list) {
         const i = rows.findIndex((r) => r[pk] === item[pk])
         if (i >= 0) {

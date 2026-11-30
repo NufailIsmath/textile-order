@@ -222,3 +222,17 @@ export function compareUsageDesc(a: number, b: number): number {
   if (a === b) return 0
   return a > b ? -1 : 1
 }
+
+/**
+ * Break down a set of historical payments across historical orders, in date order:
+ * each payment goes to the orders that existed on its date, oldest due date first.
+ * Anything left over stays unallocated (advance) and is applied later as credit.
+ */
+export function allocateHistory(orders: Order[], payments: Payment[]): Payment[] {
+  const done: Payment[] = []
+  for (const p of [...payments].sort((a, b) => a.date.localeCompare(b.date))) {
+    const open = orders.filter((o) => o.date <= p.date).map((o) => orderView(o, done, p.date))
+    done.push({ ...p, allocations: autoAllocate(p.amount, open) })
+  }
+  return done
+}
