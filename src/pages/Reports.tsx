@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, OrderStatusBadge, PageHeader, StatusIcon, Table, Tabs, Td, Th, UsageMeter, cx, CardList, OrderNo } from '../components/ui'
+import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, OrderStatusBadge, PageHeader, StatusIcon, Table, Tabs, Td, Th, UsageMeter, cx, CardList, OrderNo, Amount } from '../components/ui'
 import { agingFor, AGING_LABELS, round2, type AgingBucket, compareUsageDesc } from '../lib/calc'
 import { downloadCSV } from '../lib/csv'
 import { addDays, formatDate } from '../lib/dates'
@@ -107,9 +107,9 @@ export default function Reports() {
                       <div className="mt-2 flex flex-wrap gap-1"><LimitBadge status={s.limitStatus} /><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /></div>
                       <div className="mt-2"><UsageMeter pct={s.usagePct} status={s.limitStatus} /></div>
                       <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
-                        <div><dt className="text-slate-500">Limit</dt><dd className="tabular font-medium">{money(s.customer.creditLimit)}</dd></div>
-                        <div><dt className="text-slate-500">Paid</dt><dd className="tabular font-medium text-emerald-700">{money(s.totalPaid)}</dd></div>
-                        <div><dt className="text-slate-500">Past grace</dt><dd className={cx('tabular font-medium', s.overdueAmount > 0 ? 'text-red-700' : 'text-slate-400')}>{s.overdueAmount > 0 ? money(s.overdueAmount) : '—'}</dd></div>
+                        <div className="min-w-0"><dt className="text-slate-500">Limit</dt><dd className="tabular font-medium"><Amount value={money(s.customer.creditLimit)} /></dd></div>
+                        <div className="min-w-0"><dt className="text-slate-500">Paid</dt><dd className="tabular font-medium text-emerald-700"><Amount value={money(s.totalPaid)} /></dd></div>
+                        <div className="min-w-0"><dt className="text-slate-500">Past grace</dt><dd className={cx('tabular font-medium', s.overdueAmount > 0 ? 'text-red-700' : 'text-slate-400')}>{s.overdueAmount > 0 ? <Amount value={money(s.overdueAmount)} /> : '—'}</dd></div>
                       </dl>
                     </li>
                   )

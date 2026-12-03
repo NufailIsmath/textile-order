@@ -107,6 +107,32 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
   )
 }
 
+/**
+ * A money string such as "LKR 1,922,100.00" with the currency code shown smaller,
+ * so long amounts fit narrow phone cards. Non-money values render unchanged.
+ */
+export function Amount({ value, className }: { value: ReactNode; className?: string }) {
+  if (typeof value !== 'string') return <>{value}</>
+  const m = value.match(/^(-?)\s*([A-Z]{3}|[^\d\s-]{1,3})\s?(-?[\d.,\s]+)$/)
+  if (!m) return <span className={className}>{value}</span>
+  const [, minus, code, num] = m
+  return (
+    <span className={cx('inline-flex flex-wrap items-baseline gap-x-1', className)}>
+      <span className="text-[0.6em] font-medium opacity-70">{code}</span>
+      <span className="[overflow-wrap:anywhere]">{minus}{num}</span>
+    </span>
+  )
+}
+
+/** Mobile font size for a stat value, shrinking long amounts so they stay inside the card. */
+function statSize(value: ReactNode): string {
+  const len = typeof value === 'string' ? value.replace(/^[^\d-]+/, '').length : typeof value === 'number' ? String(value).length : 0
+  if (len <= 9) return 'text-xl'
+  if (len <= 12) return 'text-lg'
+  if (len <= 15) return 'text-base'
+  return 'text-sm'
+}
+
 export function StatCard({ label, value, hint, tone = 'default', icon }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'red' | 'amber' | 'green'; icon?: ReactNode }) {
   const tones = {
     default: 'text-slate-900',
@@ -116,12 +142,14 @@ export function StatCard({ label, value, hint, tone = 'default', icon }: { label
   }
   const accents = { default: '', red: 'border-l-4 border-l-red-500', amber: 'border-l-4 border-l-amber-400', green: '' }
   return (
-    <div className={cx('min-w-0 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5', accents[tone])}>
+    <div className={cx('min-w-0 overflow-hidden rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5', accents[tone])}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500 sm:text-xs">{label}</p>
         {icon && <span className="text-slate-400">{icon}</span>}
       </div>
-      <p className={cx('mt-1.5 text-base leading-snug font-semibold tabular sm:mt-2 sm:text-2xl', tones[tone])}>{value}</p>
+      <p data-testid="stat-value" className={cx('mt-1.5 min-w-0 leading-tight font-semibold tabular sm:mt-2 sm:text-2xl', statSize(value), tones[tone])}>
+        <Amount value={value} />
+      </p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </div>
   )

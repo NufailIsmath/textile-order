@@ -73,3 +73,37 @@ test('phone workflow: customer cards, tabs, quick add, record a payment', async 
   await expect(page.locator('[data-testid="report-card"][data-limit-status="exceeded"]')).toHaveCount(2)
   await page.screenshot({ path: path.join(SHOTS, '23-mobile-reports.png'), fullPage: true })
 })
+
+test('large amounts stay inside the summary cards on a small phone', async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true, baseURL })
+  const page = await ctx.newPage()
+  await page.goto('/')
+  await page.evaluate(() => {
+    const k = 'textile-ledger:v1'
+    const d = JSON.parse(localStorage.getItem(k)!)
+    d.customers.forEach((c: { creditLimit: number }) => (c.creditLimit *= 37))
+    d.orders.forEach((o: { items: { rate: number }[] }) => o.items.forEach((i) => (i.rate *= 37)))
+    d.payments.forEach((p: { amount: number; allocations: { amount: number }[] }) => {
+      p.amount *= 37
+      p.allocations.forEach((a) => (a.amount *= 37))
+    })
+    localStorage.setItem(k, JSON.stringify(d))
+  })
+  await page.reload()
+  const ids = await page.evaluate(() => JSON.parse(localStorage.getItem('textile-ledger:v1')!).customers.map((c: { id: string }) => c.id))
+  for (const h of ['/', '/reports', `/customers/${ids[0]}`]) {
+    await page.goto(`/#${h}`)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    const overflowing = await page.getByTestId('stat-value').evaluateAll((els) =>
+      els.filter((el) => {
+        const card = el.closest('.rounded-xl')!.getBoundingClientRect()
+        const r = document.createRange()
+        r.selectNodeContents(el)
+        const t = r.getBoundingClientRect()
+        return t.right > card.right + 0.5
+      }).map((el) => el.textContent),
+    )
+    expect(overflowing, `on ${h}`).toEqual([])
+  }
+  await ctx.close()
+})
