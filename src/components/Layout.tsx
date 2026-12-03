@@ -266,7 +266,7 @@ export default function Layout() {
             </div>
           )}
 
-          <main key={loc.pathname} className="print-full mx-auto max-w-7xl px-4 pt-6 pb-40 sm:px-6 lg:px-8 lg:py-8">
+          <main key={loc.pathname} className="print-full w-full px-4 pt-6 pb-40 sm:px-6 lg:px-8 lg:py-8 2xl:px-12">
             {storageWarning && <div role="alert" className="no-print mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-300">{storageWarning}</div>}
             {loading ? (
               <div className="flex items-center justify-center gap-3 py-24 text-sm text-slate-500" role="status">

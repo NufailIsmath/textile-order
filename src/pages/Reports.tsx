@@ -102,14 +102,14 @@ export default function Reports() {
                     <li key={s.customer.id} data-testid="report-card" data-limit-status={s.limitStatus} className={cx('border-l-4 px-4 py-3', red ? 'border-l-red-600 bg-red-50' : s.limitStatus === 'warning' ? 'border-l-amber-400' : 'border-l-transparent')}>
                       <div className="flex items-start justify-between gap-3">
                         <p className={cx('flex min-w-0 items-center gap-1.5 font-semibold', red ? 'text-red-700' : 'text-slate-900')}>{red && <StatusIcon status="exceeded" className="h-4 w-4 shrink-0" />}<span className="truncate">{s.customer.name}</span></p>
-                        <p className={cx('tabular shrink-0 font-semibold', red ? 'text-red-700' : 'text-slate-900')}>{money(s.outstanding)}</p>
+                        <p className={cx('tabular shrink-0 font-semibold', red ? 'text-red-700' : 'text-slate-900')}><Amount compact value={money(s.outstanding)} /></p>
                       </div>
                       <div className="mt-2 flex flex-wrap gap-1"><LimitBadge status={s.limitStatus} /><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /></div>
                       <div className="mt-2"><UsageMeter pct={s.usagePct} status={s.limitStatus} /></div>
                       <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
-                        <div className="min-w-0"><dt className="text-slate-500">Limit</dt><dd className="tabular font-medium"><Amount value={money(s.customer.creditLimit)} /></dd></div>
-                        <div className="min-w-0"><dt className="text-slate-500">Paid</dt><dd className="tabular font-medium text-emerald-700"><Amount value={money(s.totalPaid)} /></dd></div>
-                        <div className="min-w-0"><dt className="text-slate-500">Past grace</dt><dd className={cx('tabular font-medium', s.overdueAmount > 0 ? 'text-red-700' : 'text-slate-400')}>{s.overdueAmount > 0 ? <Amount value={money(s.overdueAmount)} /> : '—'}</dd></div>
+                        <div className="min-w-0"><dt className="text-slate-500">Limit</dt><dd className="tabular font-medium"><Amount value=<Amount compact value={money(s.customer.creditLimit)} /> /></dd></div>
+                        <div className="min-w-0"><dt className="text-slate-500">Paid</dt><dd className="tabular font-medium text-emerald-700"><Amount value=<Amount compact value={money(s.totalPaid)} /> /></dd></div>
+                        <div className="min-w-0"><dt className="text-slate-500">Past grace</dt><dd className={cx('tabular font-medium', s.overdueAmount > 0 ? 'text-red-700' : 'text-slate-400')}>{s.overdueAmount > 0 ? <Amount value=<Amount compact value={money(s.overdueAmount)} /> /> : '—'}</dd></div>
                       </dl>
                     </li>
                   )
@@ -164,11 +164,11 @@ export default function Reports() {
                 <li key={s.customer.id} className={cx('px-4 py-3', s.limitStatus === 'exceeded' && 'bg-red-50')}>
                   <div className="flex justify-between gap-3">
                     <p className={cx('truncate font-semibold', s.limitStatus === 'exceeded' ? 'text-red-700' : 'text-slate-900')}>{s.customer.name}</p>
-                    <p className="tabular shrink-0 font-semibold">{money(sum(BUCKETS.map((b) => a[b])))}</p>
+                    <p className="tabular shrink-0 font-semibold"><Amount compact value={money(sum(BUCKETS.map((b) => a[b])))} /></p>
                   </div>
                   <dl className="mt-2 space-y-1 text-xs">
                     {BUCKETS.filter((b) => a[b] > 0).map((b) => (
-                      <div key={b} className="flex justify-between"><dt className="text-slate-500">{AGING_LABELS[b]}</dt><dd className={cx('tabular font-medium', b !== 'current' && 'text-red-700')}>{money(a[b])}</dd></div>
+                      <div key={b} className="flex justify-between"><dt className="text-slate-500">{AGING_LABELS[b]}</dt><dd className={cx('tabular font-medium', b !== 'current' && 'text-red-700')}><Amount compact value={money(a[b])} /></dd></div>
                     ))}
                   </dl>
                 </li>
@@ -205,7 +205,7 @@ export default function Reports() {
                       <p className="font-semibold text-slate-900"><OrderNo orderNo={o.order.orderNo} /></p>
                       <p className={cx('truncate text-sm', s.limitStatus === 'exceeded' ? 'font-medium text-red-700' : 'text-slate-600')}>{s.customer.name}</p>
                     </div>
-                    <p className="tabular shrink-0 font-semibold text-red-700">{money(o.balance)}</p>
+                    <p className="tabular shrink-0 font-semibold text-red-700"><Amount compact value={money(o.balance)} /></p>
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <OrderStatusBadge status={o.status} daysToDue={o.daysToDue} />
@@ -254,7 +254,7 @@ export default function Reports() {
                       <p className="truncate font-medium text-slate-900">{cname(p.customerId)}</p>
                       <p className="text-xs text-slate-500">{formatDate(p.date)} · {p.method}{p.reference && ` · ${p.reference}`}</p>
                     </div>
-                    <p className="tabular shrink-0 font-semibold text-emerald-700">{money(p.amount)}</p>
+                    <p className="tabular shrink-0 font-semibold text-emerald-700"><Amount compact value={money(p.amount)} /></p>
                   </li>
                 ))}
               </CardList>

@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CustomerForm, OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, ConfirmButton, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Tabs, Td, Th, UsageMeter, cx, useToast, CardList, OrderNo } from '../components/ui'
+import { Button, Card, ConfirmButton, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, Table, Tabs, Td, Th, UsageMeter, cx, useToast, CardList, OrderNo, Amount } from '../components/ui'
 import { allocatedTotal, ledger, unallocated } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { memberName } from '../lib/scope'
@@ -141,8 +141,8 @@ export default function CustomerDetail() {
                         <p className="text-xs text-slate-500">{formatDate(o.order.date)} · due <span className={cx(o.status === 'Overdue' && 'font-medium text-red-700')}>{formatDate(o.order.dueDate)}</span></p>
                       </div>
                       <div className="shrink-0 text-right">
-                        <p className={cx('tabular font-semibold', o.status === 'Overdue' ? 'text-red-700' : 'text-slate-900')}>{money(o.balance)}</p>
-                        <p className="text-[11px] text-slate-500">of {money(o.total)}</p>
+                        <p className={cx('tabular font-semibold', o.status === 'Overdue' ? 'text-red-700' : 'text-slate-900')}><Amount compact value={money(o.balance)} /></p>
+                        <p className="text-[11px] text-slate-500">of <Amount compact value={money(o.total)} /></p>
                       </div>
                     </div>
                     <div className="mt-2"><OrderStatusBadge status={o.status} daysToDue={o.daysToDue} /></div>
@@ -150,15 +150,15 @@ export default function CustomerDetail() {
                       <div className="mt-3 space-y-3 rounded-lg bg-white p-3 text-sm ring-1 ring-slate-200">
                         <ul className="space-y-1">
                           {o.order.items.map((i) => (
-                            <li key={i.id} className="flex justify-between gap-3"><span className="min-w-0">{i.product} <span className="text-slate-500">· {i.quantity} {i.unit} × {money(i.rate)}</span></span><span className="tabular shrink-0">{money(i.quantity * i.rate)}</span></li>
+                            <li key={i.id} className="flex justify-between gap-3"><span className="min-w-0">{i.product} <span className="text-slate-500">· {i.quantity} {i.unit} × <Amount compact value={money(i.rate)} /></span></span><span className="tabular shrink-0"><Amount compact value={money(i.quantity * i.rate)} /></span></li>
                           ))}
                         </ul>
                         <div className="border-t border-slate-100 pt-2">
                           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Payment breakdown</p>
                           {pays.length === 0 && o.credit === 0 ? <p className="text-slate-500">No payments applied yet.</p> : (
                             <ul className="space-y-1">
-                              {pays.map(({ p, a }) => <li key={p.id} className="flex justify-between gap-3"><span>{formatDate(p.date)} · {p.method}</span><span className="tabular text-emerald-700">{money(a.amount)}</span></li>)}
-                              {o.credit > 0 && <li className="flex justify-between gap-3"><span>Advance credit applied</span><span className="tabular text-emerald-700">{money(o.credit)}</span></li>}
+                              {pays.map(({ p, a }) => <li key={p.id} className="flex justify-between gap-3"><span>{formatDate(p.date)} · {p.method}</span><span className="tabular text-emerald-700"><Amount compact value={money(a.amount)} /></span></li>)}
+                              {o.credit > 0 && <li className="flex justify-between gap-3"><span>Advance credit applied</span><span className="tabular text-emerald-700"><Amount compact value={money(o.credit)} /></span></li>}
                             </ul>
                           )}
                         </div>
@@ -258,11 +258,11 @@ export default function CustomerDetail() {
                       <p className="font-semibold text-slate-900">{formatDate(p.date)}</p>
                       <p className="text-xs text-slate-500">{p.method}{p.reference && ` · ${p.reference}`}</p>
                     </div>
-                    <p className="tabular shrink-0 font-semibold text-emerald-700">{money(p.amount)}</p>
+                    <p className="tabular shrink-0 font-semibold text-emerald-700"><Amount compact value={money(p.amount)} /></p>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1">
-                    {p.allocations.map((a) => <span key={a.orderId} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{orderNo(a.orderId)}: <span className="tabular font-medium">{money(a.amount)}</span></span>)}
-                    {unallocated(p) > 0.004 && <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Advance: <span className="tabular font-medium">{money(unallocated(p))}</span></span>}
+                    {p.allocations.map((a) => <span key={a.orderId} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{orderNo(a.orderId)}: <span className="tabular font-medium"><Amount compact value={money(a.amount)} /></span></span>)}
+                    {unallocated(p) > 0.004 && <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Advance: <span className="tabular font-medium"><Amount compact value={money(unallocated(p))} /></span></span>}
                   </div>
                   <div className="mt-3 flex gap-2">
                     <Button className="flex-1" variant="secondary" onClick={() => setPayModal({ payment: p })}>Edit breakdown</Button>
@@ -325,7 +325,7 @@ export default function CustomerDetail() {
                       <p className="mt-0.5 truncate text-xs text-slate-500">{formatDate(r.date)} · {r.ref}</p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className={cx('tabular text-sm font-semibold', hot ? 'text-red-700' : 'text-slate-900')}>{money(r.balance)}</p>
+                      <p className={cx('tabular text-sm font-semibold', hot ? 'text-red-700' : 'text-slate-900')}><Amount compact value={money(r.balance)} /></p>
                       <p className="text-[11px] text-slate-500">balance</p>
                     </div>
                   </li>

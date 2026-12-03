@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Card, ConfirmButton, Field, Input, PageHeader, Select, Table, Td, Th } from '../components/ui'
+import { Button, Card, ConfirmButton, Field, Input, PageHeader, Select, Table, Td, Th, Modal } from '../components/ui'
 import type { Member, Role } from '../lib/remote'
 import { normalizeData, readLocalData, useStore } from '../lib/store'
 import { supabaseHost } from '../lib/supabase'
-import type { LimitBasis } from '../lib/types'
+import type { Data, LimitBasis } from '../lib/types'
 
 export default function SettingsPage() {
   const { data, updateSettings, resetDemo, clearAll, replaceAll, mode, cloud } = useStore()
@@ -16,26 +16,38 @@ export default function SettingsPage() {
   const [threshold, setThreshold] = useState(String(s.warningThreshold))
 
   const backup = () => {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const payload = { app: 'VFashion', version: 1, exportedAt: new Date().toISOString(), ...data }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
     a.download = `vfashion-backup-${new Date().toISOString().slice(0, 10)}.json`
     a.click()
   }
-  const restore = async (f: File) => {
+  const [pending, setPending] = useState<{ data: Data; name: string; exportedAt: string } | null>(null)
+  const [importError, setImportError] = useState('')
+  const readBackup = async (f: File) => {
+    setImportError('')
     try {
-      const d = normalizeData(JSON.parse(await f.text()))
-      replaceAll(d)
-      setMsg(`Restored ${d.customers.length} customers, ${d.orders.length} orders, ${d.payments.length} payments.`)
+      const raw = JSON.parse(await f.text())
+      const d = normalizeData(raw)
+      const when = typeof raw?.exportedAt === 'string' ? raw.exportedAt : new Date(f.lastModified).toISOString()
+      setPending({ data: d, name: f.name, exportedAt: when })
     } catch {
-      setMsg('That file is not a valid backup.')
+      setImportError('That file is not a VFashion backup. Choose the .json file you downloaded with “Download backup”.')
     }
   }
+  const confirmImport = () => {
+    if (!pending) return
+    replaceAll(pending.data)
+    setMsg(`Restored ${pending.data.customers.length} customers, ${pending.data.orders.length} orders and ${pending.data.payments.length} payments from ${pending.name}.`)
+    setPending(null)
+  }
+
 
   return (
     <>
       <PageHeader title="Settings" />
-      <div className="grid max-w-3xl gap-6">
+      <div className="grid items-start gap-6 xl:grid-cols-2">
         <Card title="Connection">
           {isCloud ? (
             <div className="flex items-start gap-3 text-sm" data-testid="connection-status">
@@ -124,21 +136,83 @@ export default function SettingsPage() {
               </ConfirmButton>
             </div>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={backup}>Download backup</Button>
-            {canManage && <Button variant="secondary" onClick={() => fileRef.current?.click()}>Restore from backup…</Button>}
-            <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => {
-                const f = e.target.files?.[0]
-                e.target.value = ''
-                if (f) restore(f)
-              }} />
+          <div className="space-y-4">
+            <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200">
+              <p className="text-sm font-semibold text-slate-900">Backup &amp; restore</p>
+              <p className="mt-0.5 text-xs text-slate-500">Download a copy of everything as a .json file. Import it later to restore, or to move to another device.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={backup}>Download backup</Button>
+                {canManage && <Button variant="secondary" onClick={() => fileRef.current?.click()}>Import backup (.json)</Button>}
+              </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                hidden
+                data-testid="import-file"
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) readBackup(f)
+                }}
+              />
+              {importError && <p role="alert" className="mt-2 text-sm text-red-700">{importError}</p>}
+            </div>
             {canManage && (
-              <>
-                <ConfirmButton variant="secondary" message="Replace all data with the 10 demo customers?" onConfirm={() => { resetDemo(); setMsg('Demo data loaded.') }}>Load demo data</ConfirmButton>
-                <ConfirmButton variant="danger" message={`Delete ALL customers, orders and payments${isCloud ? ' for everyone on the team' : ''}? Download a backup first.`} onConfirm={() => { clearAll(); setMsg('All data cleared.') }}>Clear all data</ConfirmButton>
-              </>
+              <div className="rounded-xl p-4 ring-1 ring-red-200">
+                <p className="text-sm font-semibold text-red-700">Danger zone</p>
+                <p className="mt-0.5 text-xs text-slate-500">These replace or delete data{isCloud ? ' for everyone on the team' : ''}. Download a backup first.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <ConfirmButton
+                    variant="secondary"
+                    title="Load demo data?"
+                    message="This replaces ALL current customers, orders and payments with the 10 demo customers."
+                    extra={<Button size="sm" variant="secondary" onClick={backup}>Download backup first</Button>}
+                    onConfirm={() => { resetDemo(); setMsg('Demo data loaded.') }}
+                  >
+                    Load demo data
+                  </ConfirmButton>
+                  <ConfirmButton
+                    variant="danger"
+                    title="Delete all data?"
+                    confirmLabel="Delete everything"
+                    requireText="DELETE"
+                    message={<>This permanently deletes <strong>{data.customers.length} customers, {data.orders.length} orders and {data.payments.length} payments</strong>{isCloud ? ' for everyone on the team' : ''}. It cannot be undone.</>}
+                    extra={<Button size="sm" variant="secondary" onClick={backup}>Download backup first</Button>}
+                    onConfirm={() => { clearAll(); setMsg('All data cleared.') }}
+                  >
+                    Clear all data
+                  </ConfirmButton>
+                </div>
+              </div>
             )}
           </div>
+          {pending && (
+            <Modal
+              open
+              onClose={() => setPending(null)}
+              title="Restore this backup?"
+              footer={
+                <>
+                  <Button variant="secondary" onClick={() => setPending(null)}>Cancel</Button>
+                  <Button variant="danger" onClick={confirmImport} data-testid="confirm-import">Replace with backup</Button>
+                </>
+              }
+            >
+              <div className="space-y-3 text-sm text-slate-700" data-testid="import-preview">
+                <p><strong>{pending.name}</strong> · saved {new Date(pending.exportedAt).toLocaleString()}</p>
+                <dl className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-center ring-1 ring-slate-200">
+                  <div><dt className="text-xs text-slate-500">Customers</dt><dd className="text-lg font-semibold">{pending.data.customers.length}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Orders</dt><dd className="text-lg font-semibold">{pending.data.orders.length}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Payments</dt><dd className="text-lg font-semibold">{pending.data.payments.length}</dd></div>
+                </dl>
+                <p className="rounded-lg bg-amber-50 p-3 text-amber-900 ring-1 ring-amber-200">
+                  Your current data ({data.customers.length} customers, {data.orders.length} orders, {data.payments.length} payments){isCloud ? ' — for everyone on the team —' : ''} will be replaced.
+                </p>
+                <Button size="sm" variant="secondary" onClick={backup}>Download current data first</Button>
+              </div>
+            </Modal>
+          )}
           {msg && <p className="mt-3 text-sm text-indigo-700" role="status">{msg}</p>}
         </Card>
         {isCloud && <TeamCard />}

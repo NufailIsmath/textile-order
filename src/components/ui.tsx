@@ -111,17 +111,27 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
  * A money string such as "LKR 1,922,100.00" with the currency code shown smaller,
  * so long amounts fit narrow phone cards. Non-money values render unchanged.
  */
-export function Amount({ value, className }: { value: ReactNode; className?: string }) {
+export function Amount({ value, className, compact }: { value: ReactNode; className?: string; compact?: boolean }) {
   if (typeof value !== 'string') return <>{value}</>
   const m = value.match(/^(-?)\s*([A-Z]{3}|[^\d\s-]{1,3})\s?(-?[\d.,\s]+)$/)
   if (!m) return <span className={className}>{value}</span>
   const [, minus, code, num] = m
+  const shown = compact ? compactNumber(num) : num
+  const isShort = shown !== num
   return (
-    <span className={cx('inline-flex flex-wrap items-baseline gap-x-1', className)}>
+    <span className={cx('inline-flex flex-wrap items-baseline gap-x-1', className)} title={isShort ? value : undefined} aria-label={isShort ? value : undefined} data-full={isShort ? value : undefined}>
       <span className="text-[0.6em] font-medium opacity-70">{code}</span>
-      <span className="[overflow-wrap:anywhere]">{minus}{num}</span>
+      <span className="[overflow-wrap:anywhere]">{minus}{shown}</span>
     </span>
   )
+}
+
+const COMPACT = new Intl.NumberFormat('en', { notation: 'compact', maximumSignificantDigits: 3 })
+/** "71,117,700.00" → "71.1M" for amounts of a million or more; smaller amounts are left as they are. */
+export function compactNumber(num: string): string {
+  const n = Number(num.replace(/[,\s]/g, ''))
+  if (!Number.isFinite(n) || Math.abs(n) < 1_000_000) return num
+  return COMPACT.format(n)
 }
 
 /** Mobile font size for a stat value, shrinking long amounts so they stay inside the card. */
@@ -148,7 +158,7 @@ export function StatCard({ label, value, hint, tone = 'default', icon }: { label
         {icon && <span className="text-slate-400">{icon}</span>}
       </div>
       <p data-testid="stat-value" className={cx('mt-1.5 min-w-0 leading-tight font-semibold tabular sm:mt-2 sm:text-2xl', statSize(value), tones[tone])}>
-        <Amount value={value} />
+        <Amount value={value} compact />
       </p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </div>
@@ -362,11 +372,89 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
   )
 }
 
-export function ConfirmButton({ onConfirm, children, message, ...rest }: { onConfirm: () => void; message: string; children: ReactNode } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & { variant?: Variant; size?: 'sm' | 'md' }) {
+export function ConfirmButton({
+  onConfirm,
+  children,
+  message,
+  title,
+  confirmLabel,
+  requireText,
+  extra,
+  ...rest
+}: {
+  onConfirm: () => void
+  message: ReactNode
+  children: ReactNode
+  /** Heading of the confirmation popup (default "Are you sure?"). */
+  title?: string
+  /** Label of the confirming button (defaults to the trigger's text). */
+  confirmLabel?: string
+  /** If set, the person must type this word (e.g. DELETE) before confirming. */
+  requireText?: string
+  /** Extra content inside the popup, e.g. a "Download backup first" button. */
+  extra?: ReactNode
+} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'title'> & { variant?: Variant; size?: 'sm' | 'md' }) {
+  const [open, setOpen] = useState(false)
+  const [typed, setTyped] = useState('')
+  const label = confirmLabel ?? (typeof children === 'string' ? children : 'Confirm')
+  const ok = !requireText || typed.trim().toUpperCase() === requireText.toUpperCase()
+  const danger = rest.variant === 'danger' || rest.variant === 'dangerGhost' || !!requireText
+  const close = () => setOpen(false)
   return (
-    <Button {...rest} onClick={() => window.confirm(message) && onConfirm()}>
-      {children}
-    </Button>
+    <>
+      <Button
+        {...rest}
+        onClick={(e) => {
+          e.stopPropagation()
+          setTyped('')
+          setOpen(true)
+        }}
+      >
+        {children}
+      </Button>
+      {open && (
+        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} className="contents">
+          <Modal
+            open
+            onClose={close}
+            title={title ?? 'Are you sure?'}
+            footer={
+              <>
+                <Button variant="secondary" onClick={close}>Cancel</Button>
+                <Button
+                  variant={danger ? 'danger' : 'primary'}
+                  disabled={!ok}
+                  data-testid="confirm-action"
+                  onClick={() => {
+                    close()
+                    onConfirm()
+                  }}
+                >
+                  {label}
+                </Button>
+              </>
+            }
+          >
+            <div className="space-y-4 text-sm text-slate-700">
+              <div className="flex gap-3">
+                {danger && (
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-red-100 text-red-600" aria-hidden>
+                    <svg viewBox="0 0 20 20" className="h-5 w-5" fill="currentColor"><path fillRule="evenodd" d="M8.5 2.6a1.7 1.7 0 0 1 3 0l6.3 11.6A1.7 1.7 0 0 1 16.3 17H3.7a1.7 1.7 0 0 1-1.5-2.8L8.5 2.6ZM10 7a.8.8 0 0 0-.8.8v3.5a.8.8 0 0 0 1.6 0V7.8A.8.8 0 0 0 10 7Zm0 8a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clipRule="evenodd" /></svg>
+                  </span>
+                )}
+                <div className="pt-1.5">{message}</div>
+              </div>
+              {extra}
+              {requireText && (
+                <Field label={`Type ${requireText} to confirm`}>
+                  {(id) => <Input id={id} value={typed} autoComplete="off" autoCapitalize="characters" onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ok && (close(), onConfirm())} />}
+                </Field>
+              )}
+            </div>
+          </Modal>
+        </span>
+      )}
+    </>
   )
 }
 

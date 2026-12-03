@@ -350,9 +350,9 @@ export function CustomerForm({ open, onClose, initial, onSaved }: { open: boolea
                 className={cx('sm:col-span-2 rounded-xl p-4 text-sm ring-1', startStatus === 'exceeded' ? 'bg-red-50 text-red-900 ring-red-200' : startStatus === 'warning' ? 'bg-amber-50 text-amber-900 ring-amber-200' : 'bg-slate-50 text-slate-800 ring-slate-200')}
               >
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="min-w-0"><p className="text-xs opacity-70">Ordered</p><p className="tabular text-sm font-semibold sm:text-base"><Amount value={money(ordersTotal)} className="justify-center" /></p></div>
-                  <div className="min-w-0"><p className="text-xs opacity-70">Paid</p><p className="tabular text-sm font-semibold text-emerald-700 sm:text-base"><Amount value={money(paidTotal)} className="justify-center" /></p></div>
-                  <div className="min-w-0"><p className="text-xs opacity-70">{outstanding < 0 ? 'Advance' : 'Outstanding'}</p><p className="tabular text-sm font-semibold sm:text-base"><Amount value={money(Math.abs(outstanding))} className="justify-center" /></p></div>
+                  <div className="min-w-0"><p className="text-xs opacity-70">Ordered</p><p className="tabular text-sm font-semibold sm:text-base"><Amount compact value={money(ordersTotal)} className="justify-center" /></p></div>
+                  <div className="min-w-0"><p className="text-xs opacity-70">Paid</p><p className="tabular text-sm font-semibold text-emerald-700 sm:text-base"><Amount compact value={money(paidTotal)} className="justify-center" /></p></div>
+                  <div className="min-w-0"><p className="text-xs opacity-70">{outstanding < 0 ? 'Advance' : 'Outstanding'}</p><p className="tabular text-sm font-semibold sm:text-base"><Amount compact value={money(Math.abs(outstanding))} className="justify-center" /></p></div>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-current/10 pt-3">
                   <span>

@@ -644,3 +644,60 @@ test('fast-track: new customer with an old balance, then normal orders and payme
   await dlg.getByRole('button', { name: 'Create customer' }).click()
   await expect(dlg.getByText('Enter the old balance amount')).toBeVisible()
 })
+
+test('settings: backup, import with preview, and clear-all needs typing DELETE', async ({ page }) => {
+  await go(page, '/settings')
+  // download a backup
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download backup' }).click()])
+  const file = await download.path()
+  const fs = await import('node:fs')
+  const backup = JSON.parse(fs.readFileSync(file!, 'utf8'))
+  expect(backup.app).toBe('VFashion')
+  expect(backup.customers).toHaveLength(10)
+
+  // clear all: confirm button stays disabled until DELETE is typed
+  await page.getByRole('button', { name: 'Clear all data' }).click()
+  const dlg = page.getByRole('dialog', { name: 'Delete all data?' })
+  await expect(dlg).toContainText('10 customers')
+  await expect(dlg.getByRole('button', { name: 'Download backup first' })).toBeVisible()
+  const confirm = dlg.getByTestId('confirm-action')
+  await expect(confirm).toBeDisabled()
+  await dlg.getByLabel('Type DELETE to confirm').fill('delete')
+  await expect(confirm).toBeEnabled()
+  await shot(page, '30-clear-all-confirm.png')
+  await confirm.click()
+  await expect(page.getByRole('status').filter({ hasText: 'All data cleared.' })).toBeVisible()
+  await go(page, '/customers')
+  await expect(page.getByTestId('customer-row')).toHaveCount(0)
+
+  // import the backup: preview first, then replace
+  await go(page, '/settings')
+  await page.getByTestId('import-file').setInputFiles(file!)
+  const prev = page.getByRole('dialog', { name: 'Restore this backup?' })
+  await expect(prev.getByTestId('import-preview')).toContainText('Customers')
+  await expect(prev.getByTestId('import-preview')).toContainText('10')
+  await shot(page, '31-import-backup-preview.png')
+  await prev.getByTestId('confirm-import').click()
+  await expect(page.getByRole('status').filter({ hasText: 'Restored 10 customers' })).toBeVisible()
+  await go(page, '/customers')
+  await expect(page.getByTestId('customer-row')).toHaveCount(10)
+
+  // a wrong file is rejected without changing anything
+  await go(page, '/settings')
+  await page.getByTestId('import-file').setInputFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') })
+  await expect(page.getByRole('alert').filter({ hasText: 'not a VFashion backup' })).toBeVisible()
+
+  // cancelling a delete keeps the record
+  await go(page, '/payments')
+  const before = await page.locator('tbody tr').count()
+  await page.locator('tbody tr').first().getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.locator('tbody tr')).toHaveCount(before)
+})
+
+test('large amounts are shortened (1.92M) on summary cards, exact in tables', async ({ page }) => {
+  await expect(page.getByTestId('stat-value').first()).toContainText('1.92M')
+  await expect(page.getByTestId('stat-value').first().locator('[data-full]')).toHaveAttribute('data-full', /1,922,100\.00/)
+  await go(page, '/customers')
+  await expect(page.getByTestId('customer-row').filter({ hasText: 'Cotton Craft Ltd' })).toContainText('1,009,000.00')
+})

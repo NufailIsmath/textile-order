@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PaymentForm } from '../components/forms'
-import { Button, Card, ConfirmButton, EmptyState, Input, PageHeader, Select, Table, Td, Th, useToast, CardList } from '../components/ui'
+import { Button, Card, ConfirmButton, EmptyState, Input, PageHeader, Select, Table, Td, Th, useToast, CardList, Amount } from '../components/ui'
 import { round2, unallocated } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -53,11 +53,11 @@ export default function Payments() {
                     <Link className="block truncate font-semibold text-slate-900" to={`/customers/${p.customerId}`}>{cname(p.customerId)}</Link>
                     <p className="text-xs text-slate-500">{formatDate(p.date)} · {p.method}{p.reference && ` · ${p.reference}`}</p>
                   </div>
-                  <p className="tabular shrink-0 font-semibold text-emerald-700">{money(p.amount)}</p>
+                  <p className="tabular shrink-0 font-semibold text-emerald-700"><Amount compact value={money(p.amount)} /></p>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1">
-                  {p.allocations.map((a) => <span key={a.orderId} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs">{ono(a.orderId)}: <span className="tabular font-medium">{money(a.amount)}</span></span>)}
-                  {unallocated(p) > 0.004 && <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Advance: {money(unallocated(p))}</span>}
+                  {p.allocations.map((a) => <span key={a.orderId} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs">{ono(a.orderId)}: <span className="tabular font-medium"><Amount compact value={money(a.amount)} /></span></span>)}
+                  {unallocated(p) > 0.004 && <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Advance: <Amount compact value={money(unallocated(p))} /></span>}
                 </div>
                 <div className="mt-3 flex gap-2">
                   <Button className="flex-1" variant="secondary" onClick={() => setModal({ payment: p })}>Edit breakdown</Button>
@@ -65,7 +65,7 @@ export default function Payments() {
                 </div>
               </li>
             ))}
-            <li className="flex justify-between bg-slate-50 px-4 py-3 text-sm font-semibold"><span>Total ({rows.length})</span><span className="tabular text-emerald-700">{money(total)}</span></li>
+            <li className="flex justify-between bg-slate-50 px-4 py-3 text-sm font-semibold"><span>Total ({rows.length})</span><span className="tabular text-emerald-700"><Amount compact value={money(total)} /></span></li>
           </CardList>
           <div className="hidden md:block">
           <Table>

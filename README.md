@@ -16,6 +16,8 @@ A web app for tracking each customer's orders, payments, credit limit and grace 
 - **Customer statement** with a running balance (printable).
 - **Reports**: Limits & balances (rows over the limit shown in red), Receivables aging, Grace period exceeded orders and Collections by date range. Each report exports to CSV (opens in Excel) and can be printed or saved as PDF.
 - **Dashboard**: total outstanding, overdue, customers over the limit, collections this month, an aging chart and the most overdue orders.
+- **Backup and restore**: *Settings → Backup & restore* downloads everything as a `.json` file. **Import backup** shows what's in the file before replacing your data. **Clear all data** asks you to type DELETE first.
+- **Short amounts**: amounts of a million or more show as e.g. *LKR 1.92M* on summary cards and phone cards. Hover or long-press to see the exact figure. Tables, statements and CSV exports always show exact amounts.
 - **Two storage modes**:
   - **Browser only** (default, no setup): data is saved in this browser, with backup and restore to a file from Settings. It ships with 10 demo customers.
   - **Cloud** (Supabase, free plan): sign-in with email and password, data shared across all devices and staff, live updates when someone else makes a change, and a team list that controls who has access.

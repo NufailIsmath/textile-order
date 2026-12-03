@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, StatusIcon, Table, Td, Th, UsageMeter, cx, OrderNo } from '../components/ui'
+import { Button, Card, EmptyState, GraceExceededBadge, LimitBadge, OrderStatusBadge, PageHeader, StatCard, StatusIcon, Table, Td, Th, UsageMeter, cx, OrderNo, Amount } from '../components/ui'
 import { agingFor, AGING_LABELS, round2, type AgingBucket, compareUsageDesc } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -99,7 +99,7 @@ export default function Dashboard() {
                           <span className="truncate">{s.customer.name}</span>
                         </span>
                         <span className="shrink-0 text-right">
-                          <span className={cx('block tabular text-sm font-semibold', red ? 'text-red-700' : 'text-slate-900')}>{money(s.outstanding)}</span>
+                          <span className={cx('block tabular text-sm font-semibold', red ? 'text-red-700' : 'text-slate-900')}><Amount compact value={money(s.outstanding)} /></span>
                           <span className="block text-[11px] text-slate-500">outstanding</span>
                         </span>
                       </div>
@@ -107,7 +107,7 @@ export default function Dashboard() {
                       <div className="mt-2"><UsageMeter pct={s.usagePct} status={s.limitStatus} /></div>
                       {s.overdueAmount > 0 && (
                         <p className="mt-1.5 text-xs font-medium text-red-700">
-                          {money(s.overdueAmount)} unpaid past grace period · oldest {s.oldestOverdueDays}d late
+                          <Amount compact value={money(s.overdueAmount)} /> unpaid past grace period · oldest {s.oldestOverdueDays}d late
                         </p>
                       )}
                     </Link>
@@ -172,7 +172,7 @@ export default function Dashboard() {
                     <p className="text-xs text-slate-500">{o.order.orderNo} · due {formatDate(o.order.dueDate)}</p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="tabular font-semibold text-red-700">{money(o.balance)}</p>
+                    <p className="tabular font-semibold text-red-700"><Amount compact value={money(o.balance)} /></p>
                     <p className="text-xs font-medium text-red-700">{-o.daysToDue} days late</p>
                   </div>
                 </Link>

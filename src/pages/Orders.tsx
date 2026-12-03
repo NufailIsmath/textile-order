@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { OrderForm, PaymentForm } from '../components/forms'
-import { Button, Card, EmptyState, Input, OrderStatusBadge, PageHeader, Select, StatusIcon, Table, Td, Th, cx, STATUS_LABEL, CardList, OrderNo } from '../components/ui'
+import { Button, Card, EmptyState, Input, OrderStatusBadge, PageHeader, Select, StatusIcon, Table, Td, Th, cx, STATUS_LABEL, CardList, OrderNo, Amount } from '../components/ui'
 import { round2, type OrderStatus } from '../lib/calc'
 import { formatDate } from '../lib/dates'
 import { useMoney, useStore } from '../lib/store'
@@ -55,8 +55,8 @@ export default function Orders() {
                     <Link to={`/customers/${o.customer.id}`} className={cx('block truncate text-sm', o.limitStatus === 'exceeded' ? 'font-medium text-red-700' : 'text-indigo-700')}>{o.customer.name}</Link>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className={cx('tabular font-semibold', o.status === 'Overdue' ? 'text-red-700' : 'text-slate-900')}>{money(o.balance)}</p>
-                    <p className="text-[11px] text-slate-500">of {money(o.total)}</p>
+                    <p className={cx('tabular font-semibold', o.status === 'Overdue' ? 'text-red-700' : 'text-slate-900')}><Amount compact value={money(o.balance)} /></p>
+                    <p className="text-[11px] text-slate-500">of <Amount compact value={money(o.total)} /></p>
                   </div>
                 </div>
                 <p className="mt-1 truncate text-xs text-slate-500">{o.order.items.map((i) => i.product).join(', ')}</p>
@@ -70,7 +70,7 @@ export default function Orders() {
                 </div>
               </li>
             ))}
-            <li className="flex justify-between bg-slate-50 px-4 py-3 text-sm font-semibold"><span>Balance ({rows.length})</span><span className="tabular">{money(totals.balance)}</span></li>
+            <li className="flex justify-between bg-slate-50 px-4 py-3 text-sm font-semibold"><span>Balance ({rows.length})</span><span className="tabular"><Amount compact value={money(totals.balance)} /></span></li>
           </CardList>
           <div className="hidden md:block">
           <Table>

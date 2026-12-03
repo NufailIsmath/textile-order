@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { CustomerForm } from '../components/forms'
-import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, PageHeader, Select, StatusIcon, Table, Td, Th, UsageMeter, cx, ConfirmButton } from '../components/ui'
+import { Button, Card, EmptyState, GraceExceededBadge, Input, LimitBadge, PageHeader, Select, StatusIcon, Table, Td, Th, UsageMeter, cx, ConfirmButton, Amount } from '../components/ui'
 import { formatDate } from '../lib/dates'
 import { compareUsageDesc } from '../lib/calc'
 import { memberName } from '../lib/scope'
@@ -132,19 +132,19 @@ export default function Customers() {
                       <p className="truncate text-xs text-slate-500">{s.customer.contactPerson || s.customer.phone || 'No contact'} · {s.customer.gracePeriodDays}d grace{managerChip(s.customer.managedBy)}</p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className={cx('tabular font-semibold', red ? 'text-red-700' : s.outstanding < 0 ? 'text-emerald-700' : 'text-slate-900')}>{money(s.outstanding)}</p>
+                      <p className={cx('tabular font-semibold', red ? 'text-red-700' : s.outstanding < 0 ? 'text-emerald-700' : 'text-slate-900')}><Amount compact value={money(s.outstanding)} /></p>
                       <p className="text-[11px] text-slate-500">{s.outstanding < 0 ? 'advance' : 'outstanding'}</p>
                     </div>
                   </div>
                   <div className="mt-2.5 flex items-center gap-3">
                     <div className="flex-1"><UsageMeter pct={s.usagePct} status={s.limitStatus} /></div>
-                    <span className="tabular text-xs text-slate-500">of {money(s.customer.creditLimit)}</span>
+                    <span className="tabular text-xs text-slate-500">of <Amount compact value={money(s.customer.creditLimit)} /></span>
                   </div>
                   {(s.limitStatus !== 'ok' || s.overdueAmount > 0) && (
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                       {s.limitStatus !== 'ok' && <LimitBadge status={s.limitStatus} />}
-                      {red && s.availableCredit < 0 && <span className="font-medium text-red-700">over by {money(-s.availableCredit)}</span>}
-                      {s.overdueAmount > 0 && <><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /><span className="font-medium text-red-700">{money(s.overdueAmount)} unpaid</span></>}
+                      {red && s.availableCredit < 0 && <span className="font-medium text-red-700">over by <Amount compact value={money(-s.availableCredit)} /></span>}
+                      {s.overdueAmount > 0 && <><GraceExceededBadge orders={s.overdueOrders} days={s.oldestOverdueDays} /><span className="font-medium text-red-700"><Amount compact value={money(s.overdueAmount)} /> unpaid</span></>}
                     </div>
                   )}
                 </li>

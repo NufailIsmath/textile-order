@@ -15,7 +15,6 @@ let fake: FakeSupabase
 test.beforeEach(async ({ page }) => {
   fake = new FakeSupabase({ users: [OWNER, STAFF, STRANGER, OWNER2], members: [{ email: OWNER.email, role: 'owner' }] })
   await fake.install(page)
-  page.on('dialog', (d) => d.accept()) // confirm() prompts
 })
 
 async function signIn(page: Page, u: { email: string; password: string }) {
@@ -50,6 +49,7 @@ test('owner signs in, loads demo data, creates records — all saved to the clou
   await expect(page.getByTestId('connection-status')).toContainText('Cloud — shared database with sign-in')
   await expect(page.getByTestId('connection-status')).toContainText('fake-supabase.test')
   await page.getByRole('button', { name: 'Load demo data' }).click()
+  await page.getByTestId('confirm-action').click()
   await saved(page)
   expect(fake.tables.customers).toHaveLength(10)
   expect(fake.tables.orders.length).toBeGreaterThan(20)
@@ -165,6 +165,7 @@ test('owner can upload data saved in this browser before switching to the cloud'
   await page.goto('/#/settings')
   await expect(page.getByTestId('upload-local')).toContainText('1 customers')
   await page.getByRole('button', { name: 'Upload browser data to cloud' }).click()
+  await page.getByTestId('confirm-action').click()
   await saved(page)
   expect(fake.tables.customers.map((c) => c.name)).toEqual(['Old Local Customer'])
   expect(fake.tables.settings[0]).toMatchObject({ data: { businessName: 'My Shop' } })
@@ -190,6 +191,7 @@ test('each owner sees their own customers first and can switch to all', async ({
   await expect(page.getByText('Welcome! Add your first customer')).toBeVisible()
   await page.goto('/#/settings')
   await page.getByRole('button', { name: 'Load demo data' }).click()
+  await page.getByTestId('confirm-action').click()
   await saved(page)
   expect(fake.tables.customers.every((c) => c.managed_by === OWNER.email)).toBe(true)
   await page.goto('/#/customers')
@@ -247,6 +249,7 @@ test('unassigned customers can be claimed', async ({ page }) => {
   await page.goto('/#/customers')
   await expect(page.getByTestId('unassigned-banner')).toContainText('2 customers are not assigned')
   await page.getByRole('button', { name: 'Assign all to me' }).click()
+  await page.getByTestId('confirm-action').click()
   await saved(page)
   await expect(page.getByTestId('customer-row')).toHaveCount(2)
   await expect(page.getByTestId('unassigned-banner')).toHaveCount(0)
