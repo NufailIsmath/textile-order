@@ -120,6 +120,19 @@ async function insertChunks(sb: SupabaseClient, table: string, rows: object[]) {
   for (let i = 0; i < rows.length; i += CHUNK) check(await sb.from(table).insert(rows.slice(i, i + CHUNK)))
 }
 
+/**
+ * Load every row of a table. Supabase caps each response (1,000 rows by default),
+ * so keep asking until a page comes back empty; a short page alone may just mean a lower cap.
+ */
+async function selectAll(sb: SupabaseClient, table: string): Promise<unknown[]> {
+  const out: unknown[] = []
+  for (;;) {
+    const page = check(await sb.from(table).select('*').order('id').range(out.length, out.length + 999)) as unknown[]
+    if (page.length === 0) return out
+    out.push(...page)
+  }
+}
+
 export function createRemote(sb: SupabaseClient) {
   return {
     async myRole(): Promise<Role | null> {
@@ -129,16 +142,16 @@ export function createRemote(sb: SupabaseClient) {
 
     async fetchAll(): Promise<Data> {
       const [c, o, p, s] = await Promise.all([
-        sb.from('customers').select('*'),
-        sb.from('orders').select('*'),
-        sb.from('payments').select('*'),
+        selectAll(sb, 'customers'),
+        selectAll(sb, 'orders'),
+        selectAll(sb, 'payments'),
         sb.from('settings').select('data').eq('id', 1).maybeSingle(),
       ])
       const settingsRow = check(s) as { data: Partial<Settings> } | null
       return {
-        customers: (check(c) as CustomerRow[]).map(fromCustomerRow),
-        orders: (check(o) as OrderRow[]).map(fromOrderRow),
-        payments: (check(p) as PaymentRow[]).map(fromPaymentRow),
+        customers: (c as CustomerRow[]).map(fromCustomerRow),
+        orders: (o as OrderRow[]).map(fromOrderRow),
+        payments: (p as PaymentRow[]).map(fromPaymentRow),
         settings: { ...DEFAULT_SETTINGS, ...(settingsRow?.data ?? {}) },
       }
     },

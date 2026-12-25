@@ -124,6 +124,9 @@ export class FakeSupabase {
         const col = order.split('.')[0]
         out = [...out].sort((a, b) => String(a[col]).localeCompare(String(b[col])))
       }
+      // like the real API: honour offset/limit and never return more than 1,000 rows
+      const offset = Number(url.searchParams.get('offset') ?? 0)
+      out = out.slice(offset, offset + Math.min(1000, Number(url.searchParams.get('limit') ?? 1000)))
       return this.json(route, 200, out)
     }
 

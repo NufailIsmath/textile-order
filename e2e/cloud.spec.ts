@@ -286,3 +286,13 @@ test('creating a customer with orders and payments saves them in order to the cl
   // both dated today: the old balance (due soonest) is paid first, the rest goes to the order
   expect(pay[0].allocations).toEqual([{ orderId: ob.id, amount: 2500 }, { orderId: normal.id, amount: 1500 }])
 })
+
+test('more than 1,000 orders all load, so balances are right', async ({ page }) => {
+  const id = '99999999-9999-4999-8999-999999999999'
+  fake.tables.customers.push({ id, name: 'High Volume', contact_person: '', phone: '', email: '', address: '', credit_limit: 9000000, grace_period_days: 30, notes: '', created_at: '2026-01-01', managed_by: OWNER.email })
+  for (let i = 0; i < 2300; i++)
+    fake.tables.orders.push({ id: `99999999-9999-4999-8999-${String(i).padStart(12, '0')}`, order_no: `ORD-${i}`, customer_id: id, date: '2026-12-01', due_date: '2099-01-01', items: [{ id: 'x', product: 'Cotton', quantity: 1, unit: 'm', rate: 100 }], notes: '' })
+  await signIn(page, OWNER)
+  await page.goto('/#/customers')
+  await expect(page.getByTestId('customer-row').filter({ hasText: 'High Volume' })).toContainText('230,000.00')
+})
