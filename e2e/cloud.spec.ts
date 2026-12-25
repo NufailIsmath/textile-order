@@ -301,7 +301,7 @@ test('a slow background refresh never hides a record that was just saved', async
   await signIn(page, OWNER)
   await expect(page.getByTestId('account-box').first()).toBeVisible()
   await page.goto('/#/customers')
-  await saved(page)
+  await expect(page.getByRole('button', { name: '+ New customer' }).first()).toBeVisible() // first load finished
 
   // a refresh starts and its answer is slow
   let release = () => {}
@@ -333,4 +333,29 @@ test('a slow background refresh never hides a record that was just saved', async
   await page.waitForTimeout(1500)
   await expect(row).toBeVisible()
   expect(await page.evaluate(() => (window as unknown as { vanished: boolean }).vanished)).toBe(false)
+})
+
+test('refreshes that overlap still update the screen (slow connection, busy team)', async ({ page }) => {
+  await signIn(page, OWNER)
+  await expect(page.getByTestId('account-box').first()).toBeVisible()
+  await page.goto('/#/customers')
+  await expect(page.getByRole('button', { name: '+ New customer' }).first()).toBeVisible()
+  const refresh = async () => {
+    const before = fake.held
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect.poll(() => fake.held).toBe(before + 1)
+  }
+  // someone else adds a customer; the first refresh is slow and a second one starts before it answers
+  let first = () => {}
+  let second = () => {}
+  fake.holdReads.customers = new Promise<void>((r) => (first = r))
+  fake.tables.customers.push({ id: 'abababab-abab-4bab-8bab-abababababab', name: 'From Another Device', contact_person: '', phone: '', email: '', address: '', credit_limit: 1000, grace_period_days: 30, notes: '', created_at: '2026-11-01', managed_by: OWNER.email })
+  await refresh()
+  fake.holdReads.customers = new Promise<void>((r) => (second = r))
+  await refresh()
+  first()
+  // later pages of the first refresh must not wait for the second
+  fake.holdReads.customers = undefined
+  await expect(page.getByTestId('customer-row').filter({ hasText: 'From Another Device' })).toBeVisible()
+  second()
 })

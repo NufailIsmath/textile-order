@@ -21,6 +21,8 @@ export class FakeSupabase {
   /** make the next N writes to a table fail with HTTP 500 */
   /** Make reads of a table answer late, with the data as it was when they were asked. */
   holdReads: Record<string, Promise<void> | undefined> = {}
+  /** How many reads have been held so far. */
+  held = 0
   failNext: Record<string, number> = {}
   private tokens = new Map<string, string>() // access token -> email
 
@@ -131,6 +133,7 @@ export class FakeSupabase {
       out = out.slice(offset, offset + Math.min(1000, Number(url.searchParams.get('limit') ?? 1000)))
       if (this.holdReads[table]) {
         out = structuredClone(out) // the answer as it was when asked
+        this.held++
         await this.holdReads[table]
       }
       return this.json(route, 200, out)
