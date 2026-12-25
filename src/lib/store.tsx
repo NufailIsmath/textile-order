@@ -185,6 +185,8 @@ export function StoreProvider({ children, cloud }: { children: ReactNode; cloud?
   const [saving, setSaving] = useState(0)
   const pendingRef = useRef(0)
   const reloadQueued = useRef(false)
+  const savesStarted = useRef(0) // how many saves this device has begun
+  const latestFetch = useRef(0)
   const [asOf, setAsOf] = useState(today)
   const [storageWarning, setStorageWarning] = useState(
     !remote && recoveredKey ? `Saved data could not be read. A copy was kept in browser storage as "${recoveredKey}". Restore a backup from Settings.` : '',
@@ -198,13 +200,18 @@ export function StoreProvider({ children, cloud }: { children: ReactNode; cloud?
       reloadQueued.current = true // wait for our own saves to finish first
       return
     }
+    const fetchNo = ++latestFetch.current
+    const savesBefore = savesStarted.current
     remote
       .fetchAll()
       .then((d) => {
+        if (fetchNo !== latestFetch.current) return // a newer refresh is on its way
         if (pendingRef.current > 0) {
           reloadQueued.current = true
           return
         }
+        // something was saved while this was loading, so the answer may not include it: ask again
+        if (savesBefore !== savesStarted.current) return reload()
         setData(normalizeData(d))
         setLoading(false)
       })
@@ -233,6 +240,7 @@ export function StoreProvider({ children, cloud }: { children: ReactNode; cloud?
 
   const run = (p: Promise<unknown>) => {
     pendingRef.current++
+    savesStarted.current++
     setSaving((n) => n + 1)
     p.then(() => setStorageWarning((w) => (w.startsWith('Could not save') ? '' : w)))
       .catch((e: Error) => {

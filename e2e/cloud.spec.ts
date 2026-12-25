@@ -296,3 +296,41 @@ test('more than 1,000 orders all load, so balances are right', async ({ page }) 
   await page.goto('/#/customers')
   await expect(page.getByTestId('customer-row').filter({ hasText: 'High Volume' })).toContainText('230,000.00')
 })
+
+test('a slow background refresh never hides a record that was just saved', async ({ page }) => {
+  await signIn(page, OWNER)
+  await expect(page.getByTestId('account-box').first()).toBeVisible()
+  await page.goto('/#/customers')
+  await saved(page)
+
+  // a refresh starts and its answer is slow
+  let release = () => {}
+  fake.holdReads.customers = new Promise<void>((r) => (release = r))
+  const asked = page.waitForRequest((r) => r.method() === 'GET' && r.url().includes('/rest/v1/customers'))
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await asked
+
+  // meanwhile a customer is added and saved
+  await page.getByRole('button', { name: '+ New customer' }).first().click()
+  await page.getByRole('dialog').getByLabel('Customer / business name').fill('Just Saved')
+  await page.getByRole('dialog').getByRole('button', { name: 'Create customer' }).click()
+  await expect.poll(() => fake.tables.customers.some((c) => c.name === 'Just Saved')).toBe(true)
+  await saved(page)
+  await page.goto('/#/customers')
+  const row = page.getByTestId('customer-row').filter({ hasText: 'Just Saved' })
+  await expect(row).toBeVisible()
+
+  // the old answer arrives: the row must stay the whole time
+  await page.evaluate(() => {
+    const w = window as unknown as { vanished: boolean }
+    w.vanished = false
+    new MutationObserver(() => {
+      if (!document.querySelector('main')?.textContent?.includes('Just Saved')) w.vanished = true
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+  fake.holdReads.customers = undefined
+  release()
+  await page.waitForTimeout(1500)
+  await expect(row).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { vanished: boolean }).vanished)).toBe(false)
+})
